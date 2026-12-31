@@ -17,9 +17,9 @@ The two accounts, their authentication identities, personal profiles and profile
 
 ## Upload / unlink concurrency
 
-The Storage upload policy calls `can_upload_couple_moment()`. That function takes a `FOR KEY SHARE` lock on the owning couple row and validates the authenticated owner is still an active member. `end_couple()` takes `FOR UPDATE` on that same row.
+The Storage upload policy and a `BEFORE INSERT OR UPDATE` trigger both call `can_upload_couple_moment()`. That function takes a `FOR KEY SHARE` lock on the owning couple row and validates the authenticated owner is still an active member. The trigger runs in the transaction that writes the final `storage.objects` row, so the lock is held through that metadata commit. `end_couple()` takes `FOR UPDATE` on the same row.
 
-This serializes an upload against unlink: an upload that commits first is included when unlink enumerates the private bucket; if unlink wins the lock, the couple is removed and the upload is rejected. Shared database writers in migration 005 use the same couple-row lock and re-check membership after acquiring it.
+This serializes the final object write against unlink: an object insert that commits first is included when unlink enumerates the private bucket; if unlink wins the lock, the couple is removed and the object write is rejected. This covers the gap between an earlier upload-policy check and the final Storage metadata write. Shared database writers in migration 005 use the same couple-row lock and re-check membership after acquiring it.
 
 ## Storage cleanup worker
 
