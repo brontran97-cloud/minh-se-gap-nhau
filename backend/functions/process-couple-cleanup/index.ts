@@ -9,6 +9,7 @@ interface CleanupJob {
   couple_id: string;
   storage_keys: string[];
   attempt_count: number;
+  already_completed: boolean;
 }
 
 Deno.serve(
@@ -62,6 +63,10 @@ Deno.serve(
         retryable: true,
         reason: "job_not_claimed",
       }, 409);
+    }
+
+    if (job.already_completed) {
+      return jsonResponse({ completed: true, already_completed: true }, 200);
     }
 
     const keys = Array.isArray(job.storage_keys)
