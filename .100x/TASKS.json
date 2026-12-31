@@ -4,67 +4,61 @@
   "tasks": [
     {
       "task_id": "MSGN-006",
-      "title": "Stabilize iOS CI and verify the current feature branch",
+      "title": "Verify iOS build, WidgetKit metadata and XCTest",
       "status": "VERIFYING",
       "depends_on": [],
       "writes": [".github/workflows/ios-build.yml", "ios/project.yml", "ios/MinsSeGapNhau/Features/Moments/OneShotLocationProvider.swift"],
-      "acceptance_criteria": [
-        "XcodeGen generates the project successfully.",
-        "WidgetKit extension metadata validation passes.",
-        "App and widget build for iOS Simulator.",
-        "All XCTest cases pass.",
-        "No Swift concurrency warning remains in the changed Core Location delegate."
-      ],
-      "evidence_required": ["Latest PR workflow run", "Build and XCTest logs"]
+      "acceptance_criteria": ["XcodeGen succeeds", "Widget metadata checks pass", "iOS app and widget build", "All XCTest cases pass", "No changed-source concurrency warning remains"],
+      "evidence_required": ["Latest PR workflow result", "Build log", "XCTest log"]
     },
     {
       "task_id": "MSGN-007",
-      "title": "Provision a Supabase project",
+      "title": "Provision Supabase project",
       "status": "BLOCKED",
       "depends_on": ["MSGN-006"],
       "writes": ["Supabase project resources"],
-      "blocker": "The connected Supabase account has one organization but no projects. Owner must select the organization and accept any quoted project cost.",
-      "acceptance_criteria": ["Project status is ACTIVE_HEALTHY", "Project URL and publishable key are available"]
+      "blocker": "The connected account has one organization and zero projects. Owner organization selection and any nonzero project cost approval are required.",
+      "acceptance_criteria": ["Project is ACTIVE_HEALTHY", "Project URL and publishable key are available"]
     },
     {
       "task_id": "MSGN-008",
       "title": "Apply and validate database migrations",
       "status": "BACKLOG",
       "depends_on": ["MSGN-007"],
-      "writes": ["Supabase schema", "backend/migrations/"],
-      "acceptance_criteria": ["All migrations apply in order", "RLS and storage policies reviewed", "Security and performance issues checked"]
+      "writes": ["Supabase schema"],
+      "acceptance_criteria": ["Initial, relationship/moments, and profiles migrations apply in order", "RLS and storage policies are reviewed", "Security and performance issues are checked"]
     },
     {
       "task_id": "MSGN-009",
-      "title": "Implement authentication and two-person pairing",
+      "title": "Wire authentication and two-person pairing UI",
       "status": "BACKLOG",
       "depends_on": ["MSGN-008"],
-      "writes": ["ios/MinsSeGapNhau/Services/", "ios/MinsSeGapNhau/Features/Authentication/", "ios/MinsSeGapNhau/Features/Couple/"],
-      "acceptance_criteria": ["Two users authenticate", "Invite token is single-use and expires", "A couple cannot exceed two members", "Auth state restores correctly"]
+      "writes": ["ios/MinsSeGapNhau/Features/Authentication/", "ios/MinsSeGapNhau/Features/Couple/", "ios/MinsSeGapNhau/Services/"],
+      "acceptance_criteria": ["Email OTP sign-in works", "Invitation is single-use and expires", "Couple is capped at two members", "Session restoration and sign-out work"]
     },
     {
       "task_id": "MSGN-010",
-      "title": "Synchronize personal profiles and private avatars",
+      "title": "Wire remote profile and avatar synchronization",
       "status": "BACKLOG",
       "depends_on": ["MSGN-009"],
-      "writes": ["ios/MinsSeGapNhau/Features/Profile/", "ios/MinsSeGapNhau/Services/"],
-      "acceptance_criteria": ["Name and avatar persist remotely", "Only self and paired partner can read", "Failed upload or profile update rolls back safely"]
+      "writes": ["ios/MinsSeGapNhau/App/AppTabView.swift", "ios/MinsSeGapNhau/Features/Profile/", "ios/MinsSeGapNhau/Services/"],
+      "acceptance_criteria": ["Profile saves remotely", "Partner can read profile and private avatar", "Upload failure preserves previous avatar", "Local cache and remote state reconcile"]
     },
     {
       "task_id": "MSGN-011",
-      "title": "Synchronize moments and relationship state",
+      "title": "Wire relationship state and camera-first moment delivery",
       "status": "BACKLOG",
       "depends_on": ["MSGN-009", "MSGN-010"],
-      "writes": ["ios/MinsSeGapNhau/Features/Moments/", "ios/MinsSeGapNhau/Services/"],
-      "acceptance_criteria": ["Camera-first flow remains unchanged", "Private image upload precedes metadata publication", "Partner receives Realtime updates", "Retry and delete paths are idempotent"]
+      "writes": ["ios/MinsSeGapNhau/Features/Moments/", "ios/MinsSeGapNhau/Features/Relationship/", "ios/MinsSeGapNhau/Services/"],
+      "acceptance_criteria": ["Camera-first UX is preserved", "Private upload precedes metadata publication", "Realtime updates reach partner", "Retry and deletion are safe and idempotent"]
     },
     {
       "task_id": "MSGN-012",
-      "title": "Perform physical-device and two-user acceptance testing",
+      "title": "Physical-device and two-user acceptance testing",
       "status": "BACKLOG",
       "depends_on": ["MSGN-006", "MSGN-011"],
       "writes": [],
-      "acceptance_criteria": ["Camera, flash, photo picker, lifecycle and safe areas verified on iPhone", "Two-device auth, profile and moment sync verified"]
+      "acceptance_criteria": ["Camera, flash, picker, lifecycle and safe areas are verified on iPhone", "Two-device auth, profile and moment sync are verified"]
     }
   ]
 }
