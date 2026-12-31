@@ -168,6 +168,18 @@ begin
     raise exception 'user_already_paired' using errcode = '23505';
   end if;
 
+  -- Read the target couple first, then lock couple before invitation.
+  -- This lock order matches create_invitation and prevents lock inversion.
+  select couple_id into invite_row.couple_id
+  from public.invitations
+  where token_hash = p_token_hash;
+
+  if invite_row.couple_id is null then
+    raise exception 'invitation_invalid_expired_or_used' using errcode = '22023';
+  end if;
+
+  perform 1 from public.couples where id = invite_row.couple_id for update;
+
   select * into invite_row
   from public.invitations
   where token_hash = p_token_hash
@@ -177,7 +189,6 @@ begin
     raise exception 'invitation_invalid_expired_or_used' using errcode = '22023';
   end if;
 
-  perform 1 from public.couples where id = invite_row.couple_id for update;
   select count(*) into active_member_count
   from public.couple_members
   where couple_id = invite_row.couple_id and is_active;
