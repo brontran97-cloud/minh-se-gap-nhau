@@ -12,14 +12,28 @@ struct SupabaseConfiguration {
             return nil
         }
 
-        let urlString = urlValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let publishableKey = keyValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return make(
+            projectURLString: urlValue,
+            publishableKey: keyValue
+        )
+    }
+
+    static func make(
+        projectURLString: String,
+        publishableKey: String
+    ) -> SupabaseConfiguration? {
+        let normalizedURL = projectURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedKey = publishableKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard
-            let projectURL = URL(string: urlString),
+            !normalizedURL.isEmpty,
+            !normalizedURL.contains("$("),
+            !normalizedKey.isEmpty,
+            !normalizedKey.contains("$("),
+            normalizedKey != "sb_publishable_REPLACE_ME",
+            let projectURL = URL(string: normalizedURL),
             let host = projectURL.host,
-            !publishableKey.isEmpty,
-            publishableKey != "sb_publishable_REPLACE_ME"
+            !host.isEmpty
         else {
             return nil
         }
@@ -34,7 +48,7 @@ struct SupabaseConfiguration {
 
         return SupabaseConfiguration(
             projectURL: projectURL,
-            publishableKey: publishableKey
+            publishableKey: normalizedKey
         )
     }
 }
