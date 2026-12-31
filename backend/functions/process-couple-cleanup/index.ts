@@ -10,15 +10,8 @@ Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
-
   if (request.method !== "POST") {
     return jsonResponse({ error: "method_not_allowed" }, 405);
-  }
-
-  const workerSecret = Deno.env.get("CLEANUP_WORKER_SECRET");
-  const authorization = request.headers.get("Authorization");
-  if (!workerSecret || authorization !== `Bearer ${workerSecret}`) {
-    return jsonResponse({ error: "unauthorized" }, 401);
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -27,14 +20,30 @@ Deno.serve(async (request: Request) => {
     return jsonResponse({ error: "worker_configuration_missing" }, 500);
   }
 
+  const authorization = request.headers.get("Authorization") ?? "";
+  const workerSecret = Deno.env.get("CLEANUP_WORKER_SECRET");
+  const isWorkerRequest = Boolean(workerSecret) &&
+    authorization === `Bearer ${workerSecret}`;
+
   const supabase = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
+  if (!isWorkerRequest) {
+    const accessToken = authorization.startsWith("Bearer ")
+      ? authorization.slice("Bearer ".length)
+      : "";
+    if (!accessToken) return jsonResponse({ error: "unauthorized" }, 401);
+
+    const { data: userData, error: authError } = await supabase.auth.getUser(accessToken);
+    if (authError || !userData.user) {
+      return jsonResponse({ error: "unauthorized" }, 401);
+    }
+  }
+
   const { data: jobs, error: claimError } = await supabase.rpc(
     "claim_couple_cleanup_job",
   );
-
   if (claimError) {
     return jsonResponse({ error: "cleanup_claim_failed" }, 500);
   }
@@ -53,10 +62,9 @@ Deno.serve(async (request: Request) => {
   try {
     // Storage removal is idempotent for already-absent objects.
     for (let offset = 0; offset < keys.length; offset += 100) {
-      const batch = keys.slice(offset, offset + 100);
       const { error } = await supabase.storage
         .from("couple-moments")
-        .remove(batch);
+        .remove(keys.slice(offset, offset + 100));
       if (error) throw new Error(error.message);
     }
 
