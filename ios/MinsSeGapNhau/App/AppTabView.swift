@@ -200,7 +200,7 @@ private struct CoupleProfilePreviewView: View {
 
                     PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
                         Label(
-                            avatarImage == nil ? "Chọn ảnh đại diện" : "Thay đổi ảnh đại diện",
+                            draftAvatarImage == nil ? "Chọn ảnh đại diện" : "Thay đổi ảnh đại diện",
                             systemImage: "photo"
                         )
                         .font(AppTypography.secondary.weight(.semibold))
