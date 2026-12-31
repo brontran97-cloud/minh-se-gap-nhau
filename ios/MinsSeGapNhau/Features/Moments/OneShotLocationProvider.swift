@@ -3,7 +3,7 @@ import CoreLocation
 import Foundation
 
 @MainActor
-final class OneShotLocationProvider: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class OneShotLocationProvider: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
     @Published var placeLabel = ""
     @Published var errorMessage: String?
     @Published private(set) var isLoading = false
