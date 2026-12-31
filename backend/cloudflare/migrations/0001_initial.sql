@@ -117,7 +117,7 @@ BEGIN
     previous_reunion_at, new_reunion_at,
     previous_timezone_id, new_timezone_id, created_at
   ) VALUES (
-    lower(hex(randomblob(16))), NEW.last_operation_id, NEW.couple_id, NEW.updated_by,
+    lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(6))), NEW.last_operation_id, NEW.couple_id, NEW.updated_by,
     NULL, NEW.reunion_at, NULL, NEW.timezone_id, NEW.updated_at
   );
 END;
@@ -131,7 +131,7 @@ BEGIN
     previous_reunion_at, new_reunion_at,
     previous_timezone_id, new_timezone_id, created_at
   ) VALUES (
-    lower(hex(randomblob(16))), NEW.last_operation_id, NEW.couple_id, NEW.updated_by,
+    lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(6))), NEW.last_operation_id, NEW.couple_id, NEW.updated_by,
     OLD.reunion_at, NEW.reunion_at, OLD.timezone_id, NEW.timezone_id, NEW.updated_at
   );
 END;
@@ -165,7 +165,7 @@ BEGIN
     id, operation_id, couple_id, actor_user_id,
     previous_start_date, new_start_date, timezone_id, created_at
   ) VALUES (
-    lower(hex(randomblob(16))), NEW.last_operation_id, NEW.couple_id, NEW.updated_by,
+    lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(6))), NEW.last_operation_id, NEW.couple_id, NEW.updated_by,
     NULL, NEW.relationship_start_date, NEW.timezone_id, NEW.updated_at
   );
 END;
@@ -178,7 +178,7 @@ BEGIN
     id, operation_id, couple_id, actor_user_id,
     previous_start_date, new_start_date, timezone_id, created_at
   ) VALUES (
-    lower(hex(randomblob(16))), NEW.last_operation_id, NEW.couple_id, NEW.updated_by,
+    lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(6))), NEW.last_operation_id, NEW.couple_id, NEW.updated_by,
     OLD.relationship_start_date, NEW.relationship_start_date, NEW.timezone_id, NEW.updated_at
   );
 END;
