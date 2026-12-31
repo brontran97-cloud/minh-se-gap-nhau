@@ -37,8 +37,13 @@ jobs:
           fi
           WIDGET_BUNDLE_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$WIDGET_INFO_PLIST")"
           WIDGET_SHORT_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$WIDGET_INFO_PLIST")"
-          if [ -z "$WIDGET_BUNDLE_VERSION" ] || [ -z "$WIDGET_SHORT_VERSION" ]; then
-            echo "WidgetKit bundle version metadata is incomplete."
+          if [ "$WIDGET_BUNDLE_VERSION" != "1" ] || [ "$WIDGET_SHORT_VERSION" != "1.0.0" ]; then
+            echo "Unexpected WidgetKit version: $WIDGET_SHORT_VERSION ($WIDGET_BUNDLE_VERSION)"
+            echo "Expected WidgetKit version: 1.0.0 (1)"
+            exit 1
+          fi
+          if [[ "$WIDGET_BUNDLE_VERSION" == *'$('* ]] || [[ "$WIDGET_SHORT_VERSION" == *'$('* ]]; then
+            echo "Unresolved build-setting placeholder found in WidgetKit metadata."
             exit 1
           fi
           echo "Validated WidgetKit extension point: $EXTENSION_POINT"

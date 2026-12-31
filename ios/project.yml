@@ -62,13 +62,13 @@ targets:
       path: Configuration/MinsSeGapNhauWidgets-Info.plist
       properties:
         CFBundleDisplayName: Mình Sẽ Gặp Nhau Widget
-        CFBundleShortVersionString: "$(MARKETING_VERSION)"
-        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: vn.brontran.minhsegapnhau.widgets
+        INFOPLIST_KEY_CFBundleShortVersionString: "1.0.0"
+        INFOPLIST_KEY_CFBundleVersion: "1"
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: MinsSeGapNhauWidgets/Resources/MinsSeGapNhauWidgets.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
