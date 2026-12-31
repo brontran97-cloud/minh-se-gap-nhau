@@ -21,7 +21,7 @@ The product is a native iOS app implemented in SwiftUI, with a WidgetKit extensi
 - A share link uses `minhsegapnhau://pair?token=<raw-token>`; the app validates the token format and retains the pending invitation through sign-in.
 - Generate a 256-bit random token on device; store only its SHA-256 hash in the database. The token is single-use and expires after 24 hours.
 - A successful redemption is performed by an authenticated transaction. A couple has at most two active members and each user can belong to at most one active couple.
-- Unlinking is explicit and atomic: mark both memberships inactive and expire pending invitations. Only after this operation can either account create or accept a new invitation.
+- Unlinking is explicit and atomic: enqueue Storage cleanup, deactivate both memberships, expire invitations, and delete shared Moments metadata, reunion data/history and relationship data/history. A service-role Edge Function removes private media with retryable jobs. Accounts and personal profiles/avatars remain. See `docs/UNLINK_CLEANUP.md`.
 - Historical couple records remain archived; active membership checks must be used by all RLS helpers and repositories.
 - Custom-scheme invite links require the app to be installed. A universal HTTPS link requires a verified domain and Associated Domains configuration, which is not configured in this repository yet.
 
