@@ -8,31 +8,40 @@
       "status": "DONE",
       "depends_on": [],
       "writes": ["README.md", ".gitignore", "docs/PRODUCT_BRIEF.md", "docs/ARCHITECTURE.md", "docs/MVP_ACCEPTANCE.md", "docs/DECISIONS.md", ".100x/STATE.md", ".100x/TASKS.json"],
-      "evidence": "GitHub repository metadata and file commits"
+      "evidence": "GitHub repository metadata and committed documentation files"
     },
     {
       "task_id": "MSGN-002",
       "title": "Create minimal SwiftUI app core slice",
-      "status": "READY",
+      "status": "VERIFYING",
       "depends_on": ["MSGN-001"],
-      "writes": ["ios/project.yml", "ios/MinsSeGapNhau/App/MinsSeGapNhauApp.swift", "ios/MinsSeGapNhau/Features/Countdown/CountdownView.swift"],
-      "acceptance": "SwiftUI source and XcodeGen specification are present; native compilation remains NOT RUN until an Xcode environment is available."
+      "writes": ["ios/project.yml", "ios/MinsSeGapNhau/App/MinsSeGapNhauApp.swift", "ios/MinsSeGapNhau/Shared/AppTheme.swift", "ios/MinsSeGapNhau/Features/Countdown/CountdownView.swift"],
+      "acceptance": "SwiftUI source and XcodeGen specification exist; GitHub Actions must pass an iOS Simulator build."
     },
     {
       "task_id": "MSGN-003",
-      "title": "Create Supabase migration and RLS baseline",
-      "status": "BACKLOG",
-      "depends_on": ["MSGN-002"],
-      "writes": ["backend/migrations/"],
-      "acceptance": "Pairing and plan/history transaction invariants are implemented and tested in Supabase."
+      "title": "Create Supabase schema and RLS baseline",
+      "status": "BLOCKED",
+      "depends_on": ["MSGN-001"],
+      "writes": ["backend/migrations/202612310001_initial_mvp.sql"],
+      "acceptance": "Migration applies to the selected Supabase project and pairing/RLS/atomic-history tests pass.",
+      "blocker": "No Supabase project target or credentials are connected."
     },
     {
       "task_id": "MSGN-004",
-      "title": "Implement widget snapshot and WidgetKit extension",
+      "title": "Implement WidgetKit countdown foundation",
+      "status": "VERIFYING",
+      "depends_on": ["MSGN-002"],
+      "writes": ["ios/MinsSeGapNhauWidgets/", "ios/MinsSeGapNhau/Services/WidgetSnapshotStore.swift"],
+      "acceptance": "Widget extension compiles; App Group snapshot is written only after server confirmation; device verification remains required."
+    },
+    {
+      "task_id": "MSGN-005",
+      "title": "Connect Supabase Auth, pairing, and Realtime to the app",
       "status": "BACKLOG",
       "depends_on": ["MSGN-002", "MSGN-003"],
-      "writes": ["ios/MinsSeGapNhauWidgets/"],
-      "acceptance": "Widget target builds and reads confirmed snapshot from App Group."
+      "writes": ["ios/MinsSeGapNhau/Services/", "ios/MinsSeGapNhau/Features/Couple/"],
+      "acceptance": "Two authenticated users pair and observe the same canonical reunion plan."
     }
   ]
 }
