@@ -34,6 +34,13 @@ Out of scope for MVP: chat, public social feed, public profiles, multi-album pho
 - Remove embedded EXIF location metadata unless the user intentionally attaches a location to that specific post.
 - Never trust a couple ID supplied by the client as proof of access; enforce membership in the backend and storage policies.
 
+## Typography and accessibility
+
+- Native text styles are centralized in ios/MinsSeGapNhau/Shared/AppTypography.swift.
+- Display and section headings use a serif system style; controls and reading copy use the system sans-serif.
+- Semantic SwiftUI text styles preserve Dynamic Type scaling and iOS accessibility settings.
+- The web prototype uses Fraunces + DM Sans with a consistent display / heading / body / caption scale and Vietnamese page metadata.
+
 ## Architecture
 
 - iOS: SwiftUI + AVFoundation + PhotosUI + WidgetKit + App Groups.
