@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AppRootView: View {
     @EnvironmentObject private var backend: SupabaseBackend
+    @EnvironmentObject private var linkRouter: AppLinkRouter
 
     var body: some View {
         Group {
@@ -14,7 +15,13 @@ struct AppRootView: View {
                 case .loading:
                     loadingView
                 case .signedIn:
-                    AppTabView()
+                    if linkRouter.pendingInvitationToken != nil {
+                        NavigationStack {
+                            PairingView()
+                        }
+                    } else {
+                        AppTabView()
+                    }
                 }
             }
         }
