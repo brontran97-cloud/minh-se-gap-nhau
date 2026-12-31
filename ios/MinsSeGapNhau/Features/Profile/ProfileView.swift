@@ -5,7 +5,7 @@ import UIKit
 
 struct ProfileView: View {
     @EnvironmentObject private var backend: SupabaseBackend
-    @AppStorage(LocalProfileStorage.displayNameKey) private var displayName = ""
+    @State private var displayName = ""
     @State private var avatarImage: UIImage?
     @State private var draftAvatarImage: UIImage?
     @State private var didChangeAvatar = false
@@ -147,8 +147,8 @@ struct ProfileView: View {
             .background(AppTheme.ivory.ignoresSafeArea())
             .navigationTitle("Chúng mình")
             .navigationBarTitleDisplayMode(.inline)
-            .task {
-                avatarImage = LocalProfileStorage.loadAvatar()
+            .task(id: backend.currentUserID) {
+                loadLocalProfile()
                 await loadRemoteProfile()
             }
             .onChange(of: selectedPhotoItem) { _, item in
@@ -285,6 +285,14 @@ struct ProfileView: View {
         return SupabaseProfileRepository(client: client)
     }
 
+    private func loadLocalProfile() {
+        let key = LocalProfileStorage.displayNameKey(for: backend.currentUserID)
+        displayName = UserDefaults.standard.string(forKey: key) ?? ""
+        avatarImage = LocalProfileStorage.loadAvatar(for: backend.currentUserID)
+        hasRemoteProfileRecord = false
+        saveError = nil
+    }
+
     @MainActor
     private func loadRemoteProfile() async {
         guard let repository = remoteRepository else {
@@ -307,10 +315,11 @@ struct ProfileView: View {
 
             hasRemoteProfileRecord = true
             displayName = remoteProfile.displayName
+            UserDefaults.standard.set(remoteProfile.displayName, forKey: LocalProfileStorage.displayNameKey(for: backend.currentUserID))
 
             guard let avatarKey = remoteProfile.avatarStorageKey else {
                 avatarImage = nil
-                _ = try? LocalProfileStorage.removeAvatar()
+                _ = try? LocalProfileStorage.removeAvatar(for: backend.currentUserID)
                 syncStatus = "Hồ sơ đã đồng bộ với tài khoản."
                 return
             }
@@ -326,7 +335,7 @@ struct ProfileView: View {
             }
 
             avatarImage = image
-            _ = try? LocalProfileStorage.saveAvatar(image)
+            _ = try? LocalProfileStorage.saveAvatar(image, for: backend.currentUserID)
             syncStatus = "Hồ sơ đã đồng bộ với tài khoản."
         } catch {
             syncStatus = "Không thể tải hồ sơ mới. Bản lưu trên iPhone vẫn được giữ."
@@ -364,19 +373,20 @@ struct ProfileView: View {
                 )
 
                 displayName = savedProfile.displayName
+                UserDefaults.standard.set(savedProfile.displayName, forKey: LocalProfileStorage.displayNameKey(for: backend.currentUserID))
                 hasRemoteProfileRecord = true
 
                 if shouldUploadAvatar || didChangeAvatar {
                     if let draftAvatarImage {
                         avatarImage = draftAvatarImage
                         do {
-                            try LocalProfileStorage.saveAvatar(draftAvatarImage)
+                            try LocalProfileStorage.saveAvatar(draftAvatarImage, for: backend.currentUserID)
                         } catch {
                             syncStatus = "Hồ sơ đã đồng bộ. Ảnh sẽ được tải lại từ máy chủ lần sau."
                         }
                     } else {
                         avatarImage = nil
-                        _ = try? LocalProfileStorage.removeAvatar()
+                        _ = try? LocalProfileStorage.removeAvatar(for: backend.currentUserID)
                     }
                 }
 
@@ -405,6 +415,7 @@ struct ProfileView: View {
             }
 
             displayName = normalizedName
+            UserDefaults.standard.set(normalizedName, forKey: LocalProfileStorage.displayNameKey(for: backend.currentUserID))
             syncStatus = "Đã lưu trên iPhone này. Chưa kết nối máy chủ."
             isEditorPresented = false
             selectedPhotoItem = nil
