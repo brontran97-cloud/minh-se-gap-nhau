@@ -11,40 +11,51 @@
 - Last verified: 2026-12-31
 
 ## Goal
-Deliver a stable native iOS application for two partners with relationship milestones, private camera-first moments, editable personal profiles, account authentication, pairing, and secure cross-device synchronization.
+Deliver a stable native iOS app for two partners with relationship milestones, private camera-first moments, editable personal profiles, authentication, pairing, and secure cross-device synchronization.
 
 ## Constraints
-- Keep all source identifiers, filenames, comments, and code documentation in English.
-- Keep user-facing product copy in Vietnamese.
-- Preserve the existing camera-first Moments experience.
+- Source identifiers, filenames, comments, and code documentation are English.
+- User-facing product copy remains Vietnamese.
+- Preserve the camera-first Moments experience.
 - Keep the app buildable without local Supabase credentials.
 - Never commit service-role keys or other secrets.
 - Do not merge the pull request or modify main.
 
-## Completed source work
-- [x] Camera-first AVFoundation Moments UI and local photo review.
-- [x] Editable local display name and avatar.
-- [x] Local profile storage and display-name validation tests.
-- [x] Supabase Swift package declared in XcodeGen project.
-- [x] Local Supabase xcconfig is gitignored; shared config has empty safe defaults.
-- [x] Profile and private avatar Storage migration source added.
-- [x] WidgetKit extension metadata and bundle version configuration fixed in source.
-- [x] Core Location delegate conformance annotated with @preconcurrency.
-- [x] CI changed to one pull-request validation lane with manual dispatch; duplicate push/PR runs removed.
+## Implemented source
+- [x] SwiftUI camera-first Moments using AVFoundation, with Photos fallback, review, caption, and optional one-shot place label.
+- [x] Local display name and avatar editing with cancel-safe draft behavior.
+- [x] Local avatar storage with image resizing and atomic file write.
+- [x] Profile name validation tests.
+- [x] Supabase Swift SDK dependency declared in XcodeGen.
+- [x] Local xcconfig template and ignored local secret file path.
+- [x] Optional Supabase client configuration that returns nil when settings are absent or unresolved.
+- [x] Email OTP authentication service source.
+- [x] Remote profile repository source with immutable avatar object keys and cleanup after profile upsert.
+- [x] Profile table and private avatar bucket RLS migration source.
+- [x] Core Location delegate annotated with @preconcurrency.
+- [x] WidgetKit Info.plist structure and bundle version metadata configured.
+- [x] CI workflow now runs on PR updates and manual dispatch, avoiding duplicate push/PR runs.
+- [x] Project task state refreshed.
 
-## Live blockers
-- [ ] Supabase organization exists but project list is empty. No backend target is available yet.
-- [ ] Supabase project creation requires the owner to choose/confirm the organization and accept any quoted cost.
-- [ ] Supabase migrations have not been applied to a database.
-- [ ] Auth, pairing, profile sync, moments upload, and Realtime delivery are not yet connected to a live backend.
-- [ ] Latest iOS workflow result for the current head has not completed.
-- [ ] Physical-device camera, permission, flash, and two-device sync tests have not been performed.
+## Current verification
+- [ ] Latest workflow run #67 is queued; no full build/test pass is claimed for the current source.
+- [ ] Core Location @preconcurrency change is not yet confirmed by a completed CI log.
+- [ ] Supabase SDK integration source is read back and matched against v2.56.0 API signatures; Xcode compile is pending.
+- [ ] Profile remote repository is not wired into the profile UI yet.
+- [ ] Authentication and pairing UI are not wired into the app root yet.
 
-## Important behavior truth
-- Local profile editing currently persists only on the current device.
-- Moment capture/review is camera-first, but send remains local-only.
-- Reunion date remains a local draft and is not yet synchronized.
-- The new profile migration is source-only until a Supabase project is provisioned and schema checks pass.
+## Backend blockers
+- Connected Supabase account has one organization and zero projects.
+- No live project URL or publishable key exists.
+- Database migrations have not been applied.
+- Owner must select the organization and approve any quoted project cost before project creation.
+- Auth, pairing, profile sync, moments upload, and Realtime delivery cannot be end-to-end verified without a project.
+
+## Behavior truth
+- Profile edits currently save locally only.
+- Moments capture and review are local; partner delivery is not implemented.
+- Reunion date is a local draft; it is not synchronized.
+- Migrations remain source-only.
 
 ## Next action
-Wait for the current PR CI run to complete, then create or configure the Supabase project after owner organization/cost confirmation.
+Wait for the latest PR workflow result, then provision the Supabase project after owner organization and cost approval.
