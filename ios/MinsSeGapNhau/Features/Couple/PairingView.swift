@@ -277,8 +277,12 @@ struct PairingView: View {
         statusMessage = nil
         defer { isLoading = false }
         do {
-            _ = try await repository.createCouple()
-            membership = try await repository.currentMembership()
+            let coupleID = try await repository.createCouple()
+
+            // Keep the newly created membership visible even if invitation creation
+            // fails, so the user can retry the invitation instead of creating a
+            // second couple and receiving a misleading "already paired" error.
+            membership = CoupleMembership(coupleID: coupleID, memberCount: 1)
             invitation = try await repository.createInvitation()
             statusMessage = "Không gian riêng đã được tạo. Hãy gửi link cho người thương."
         } catch {
