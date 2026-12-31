@@ -126,10 +126,16 @@ actor CloudflareAPIClient {
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         for (key, value) in fields {
             let header = key == "caption" ? "X-Moment-Caption" : key == "placeLabel" ? "X-Moment-Place" : key == "locationShared" ? "X-Location-Shared" : nil
-            if let header {
+            if let header, !(value is NSNull) {
                 request.setValue(String(describing: value), forHTTPHeaderField: header)
             }
         }
+        return try await execute(request, as: type)
+    }
+
+    func uploadRaw<Value: Decodable>(path: String, data: Data, contentType: String, as type: Value.Type = Value.self) async throws -> Value {
+        var request = try makeRequest(path: path, method: "POST", body: data, authenticated: true)
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         return try await execute(request, as: type)
     }
 
