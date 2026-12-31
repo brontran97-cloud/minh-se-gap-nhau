@@ -342,6 +342,10 @@ create policy couple_moments_read
   using (
     bucket_id = 'couple-moments'
     and public.is_couple_member(((storage.foldername(name))[1])::uuid)
+    and exists (
+      select 1 from public.moments moment
+      where moment.storage_key = name and moment.deleted_at is null
+    )
   );
 
 drop policy if exists couple_moments_upload_own on storage.objects;
@@ -363,5 +367,5 @@ create policy couple_moments_delete_own
     bucket_id = 'couple-moments'
     and public.is_couple_member(((storage.foldername(name))[1])::uuid)
     and (storage.foldername(name))[2] = auth.uid()::text
-    and coalesce(array_length(storage.foldername(name), 1), 0) = 3
+    and coalesce(array_length(storage.foldername(name), 1), 0) = 2
   );
