@@ -28,10 +28,17 @@
 - [ ] Reminder preferences are per account and notifications are sent only to the paired member who enabled them.
 
 ## Private moments
-- [ ] Either member can capture a photo with the native camera or choose one from Photos.
-- [ ] A post contains one image, an optional caption and an optional place label.
-- [ ] Place sharing is off by default and is enabled per post only.
+- [ ] Selecting the Moments tab opens a live camera viewfinder as the primary screen.
+- [ ] The shutter is the dominant action; the app does not start with a posting form or feed composer.
+- [ ] The user can switch between front and rear cameras.
+- [ ] Flash control is shown only when the active camera supports flash.
+- [ ] The user can choose an existing image from Photos as a secondary action.
+- [ ] Capturing or selecting a photo opens a full-screen review state.
+- [ ] The review state offers retake and a single primary “Gửi ảnh” action.
+- [ ] Caption is optional; sending a photo with no caption is valid.
+- [ ] Place sharing is off by default and requires an explicit per-photo action.
 - [ ] No background location permission is requested; there is no live map or location history.
+- [ ] A sent photo returns the sender to the camera; the shared feed is opened separately.
 - [ ] Media is stored in a private couple-scoped bucket.
 - [ ] Only the two authenticated members can read the moment metadata or download its image.
 - [ ] A moment appears in the partner's feed through Realtime after server confirmation.
@@ -39,11 +46,13 @@
 - [ ] Embedded EXIF GPS metadata is removed unless the author explicitly chose to share location.
 - [ ] The author can delete their own moment; deletion removes the associated private media.
 - [ ] Optional partner notifications respect per-account preferences.
+- [ ] Camera permission denial leaves Photos library selection available.
+- [ ] The prototype/native local-only state is clearly labeled until private server sync is implemented.
 
 ## Typography and accessibility
 - [ ] Web uses Fraunces for display headings and DM Sans for body/UI text.
 - [ ] Every visible web page has one H1 followed by a logical H2/H3 hierarchy.
-- [ ] Web body text remains at least 15–16 CSS px on phone layouts; compact metadata remains subordinate and readable.
+- [ ] Web body text remains at least 15–16 CSS px on phone layouts; compact metadata remains subordinate but readable.
 - [ ] Page title, unique Vietnamese description and Open Graph/Twitter metadata are present.
 - [ ] Native app uses AppTypography semantic styles for headings, reading text, captions and labels.
 - [ ] Native text respects Dynamic Type; headings expose semantic header traits to VoiceOver.
