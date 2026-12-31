@@ -26,6 +26,7 @@ targets:
         INFOPLIST_KEY_UIUserInterfaceStyle: Automatic
         INFOPLIST_KEY_NSCameraUsageDescription: "Cho phép Mình Sẽ Gặp Nhau chụp khoảnh khắc để chia sẻ riêng với người thương của bạn."
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Cho phép chọn ảnh từ thư viện để chia sẻ riêng với người thương của bạn."
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Chỉ lấy tên địa điểm một lần khi bạn bật chia sẻ vị trí cho khoảnh khắc hiện tại."
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: MinsSeGapNhau/Resources/MinsSeGapNhau.entitlements
   MinsSeGapNhauWidgets:
