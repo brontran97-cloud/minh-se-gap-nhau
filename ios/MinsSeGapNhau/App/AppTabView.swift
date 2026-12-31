@@ -25,7 +25,7 @@ struct AppTabView: View {
                 .tabItem { Label("Kỷ niệm", systemImage: "calendar.badge.heart") }
                 .tag(Tab.anniversaries)
 
-            HistoryPreviewView()
+            SharedHistoryView()
                 .tabItem { Label("Lịch sử", systemImage: "clock.arrow.circlepath") }
                 .tag(Tab.history)
 
@@ -37,17 +37,4 @@ struct AppTabView: View {
     }
 }
 
-private struct HistoryPreviewView: View {
-    var body: some View {
-        NavigationStack {
-            ContentUnavailableView(
-                "Lịch sử của chúng mình",
-                systemImage: "clock.arrow.circlepath",
-                description: Text("Các lần đổi ngày gặp lại và ngày bắt đầu yêu sẽ xuất hiện sau khi kết nối dữ liệu chung.")
-            )
-            .navigationTitle("Lịch sử")
-            .background(AppTheme.ivory)
-        }
-    }
-}
 
