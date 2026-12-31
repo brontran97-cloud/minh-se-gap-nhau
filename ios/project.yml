@@ -17,16 +17,34 @@ targets:
     platform: iOS
     sources:
       - path: MinsSeGapNhau
+    dependencies:
+      - target: MinsSeGapNhauWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: vn.brontran.minhsegapnhau
         INFOPLIST_KEY_CFBundleDisplayName: Mình Sẽ Gặp Nhau
         INFOPLIST_KEY_UIUserInterfaceStyle: Automatic
         CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: MinsSeGapNhau/Resources/MinsSeGapNhau.entitlements
+  MinsSeGapNhauWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: MinsSeGapNhauWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: vn.brontran.minhsegapnhau.widgets
+        INFOPLIST_KEY_CFBundleDisplayName: Mình Sẽ Gặp Nhau Widget
+        INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: MinsSeGapNhauWidgets/Resources/MinsSeGapNhauWidgets.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
 schemes:
   MinsSeGapNhau:
     build:
       targets:
         MinsSeGapNhau: all
+        MinsSeGapNhauWidgets: all
     test:
       targets: []
