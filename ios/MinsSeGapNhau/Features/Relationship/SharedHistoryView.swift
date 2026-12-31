@@ -1,15 +1,15 @@
 import SwiftUI
 
 struct SharedHistoryView: View {
-    @EnvironmentObject private var backend: SupabaseBackend
+    @EnvironmentObject private var backend: CloudflareBackend
     @State private var items: [SharedHistoryItem] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var realtimeSubscription: SharedRealtimeSubscription?
 
-    private var repository: SupabaseSharedSpaceRepository? {
+    private var repository: CloudflareSharedSpaceRepository? {
         guard backend.currentUserID != nil, let client = backend.client else { return nil }
-        return SupabaseSharedSpaceRepository(client: client)
+        return CloudflareSharedSpaceRepository(client: client)
     }
 
     var body: some View {
