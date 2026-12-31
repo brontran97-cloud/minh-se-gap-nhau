@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import MinsSeGapNhau
 
 final class LocalProfileStorageTests: XCTestCase {
@@ -19,4 +20,20 @@ final class LocalProfileStorageTests: XCTestCase {
 
         XCTAssertEqual(result?.count, 40)
     }
+    func testAvatarCanBeSavedAndLoaded() throws {
+        let image = UIImage(systemName: "heart.fill")!
+        try LocalProfileStorage.saveAvatar(image)
+
+        defer {
+            try? LocalProfileStorage.removeAvatar()
+        }
+
+        XCTAssertNotNil(LocalProfileStorage.loadAvatar())
+    }
+
+    func testRemovingMissingAvatarDoesNotThrow() throws {
+        try LocalProfileStorage.removeAvatar()
+        XCTAssertNil(LocalProfileStorage.loadAvatar())
+    }
+
 }
