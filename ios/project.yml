@@ -24,6 +24,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: vn.brontran.minhsegapnhau
         INFOPLIST_KEY_CFBundleDisplayName: Mình Sẽ Gặp Nhau
         INFOPLIST_KEY_UIUserInterfaceStyle: Automatic
+        INFOPLIST_KEY_NSCameraUsageDescription: "Cho phép Mình Sẽ Gặp Nhau chụp khoảnh khắc để chia sẻ riêng với người thương của bạn."
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Cho phép chọn ảnh từ thư viện để chia sẻ riêng với người thương của bạn."
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: MinsSeGapNhau/Resources/MinsSeGapNhau.entitlements
   MinsSeGapNhauWidgets:
