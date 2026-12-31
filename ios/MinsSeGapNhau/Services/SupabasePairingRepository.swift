@@ -130,8 +130,8 @@ final class SupabasePairingRepository {
 
     func processPendingCleanup() async -> Bool {
         do {
-            let response = try await client.functions.invoke("process-couple-cleanup")
-            return response.status == 200
+            _ = try await client.functions.invoke("process-couple-cleanup")
+            return true
         } catch {
             return false
         }
