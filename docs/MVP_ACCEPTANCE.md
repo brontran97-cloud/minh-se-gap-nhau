@@ -4,7 +4,7 @@
 - [ ] User A can create a couple space while authenticated.
 - [ ] User A can generate and share an invite code / QR.
 - [ ] User B can redeem the invite once.
-- [ ] Expired, already-used, malformed, and replayed invitations are rejected.
+- [ ] Expired, already-used, malformed and replayed invitations are rejected.
 - [ ] A third member cannot join.
 - [ ] A user already paired cannot silently join another couple.
 - [ ] Both members can read the same couple identity.
@@ -16,11 +16,35 @@
 - [ ] Invalid dates and invalid timezone identifiers are rejected.
 - [ ] Server state is canonical after offline/retry scenarios.
 
+## Relationship duration and anniversaries
+- [ ] Both members can read the same relationship start date.
+- [ ] Authorized members can update the shared start date.
+- [ ] UI shows calendar years, months, days and total calendar days.
+- [ ] The start date is interpreted as a date-only value in the couple's agreed timezone.
+- [ ] Monthly anniversaries clamp the original day-of-month to the last valid day of shorter months.
+- [ ] February 29 anniversaries resolve to February 28 in non-leap years.
+- [ ] Tests cover month-end, leap-year, year-boundary and timezone cases.
+- [ ] Every successful start-date change appends exactly one immutable history record.
+- [ ] Reminder preferences are per account and notifications are sent only to the paired member who enabled them.
+
+## Private moments
+- [ ] Either member can capture a photo with the native camera or choose one from Photos.
+- [ ] A post contains one image, an optional caption and an optional place label.
+- [ ] Place sharing is off by default and is enabled per post only.
+- [ ] No background location permission is requested; there is no live map or location history.
+- [ ] Media is stored in a private couple-scoped bucket.
+- [ ] Only the two authenticated members can read the moment metadata or download its image.
+- [ ] A moment appears in the partner's feed through Realtime after server confirmation.
+- [ ] Upload errors do not create visible orphan posts; retries are idempotent.
+- [ ] Embedded EXIF GPS metadata is removed unless the author explicitly chose to share location.
+- [ ] The author can delete their own moment; deletion removes the associated private media.
+- [ ] Optional partner notifications respect per-account preferences.
+
 ## Synchronization
 - [ ] A change by member A appears in member B's foreground app through Realtime.
 - [ ] Reconnect triggers canonical state reconciliation.
-- [ ] Duplicate delivery does not create duplicate history entries.
-- [ ] UI distinguishes saving, confirmed, offline, and failed states.
+- [ ] Duplicate delivery does not create duplicate history entries or moments.
+- [ ] UI distinguishes saving, confirmed, offline and failed states.
 
 ## Countdown and widgets
 - [ ] Foreground countdown is correct across day/hour/minute/second boundaries.
@@ -31,20 +55,23 @@
 - [ ] No promise of per-second WidgetKit refresh is made.
 
 ## History
-- [ ] Every successful create/update appends exactly one history entry.
+- [ ] Every successful reunion create/update appends exactly one history entry.
+- [ ] Every successful relationship start-date change appends exactly one history entry.
 - [ ] History identifies the actor and server timestamp.
 - [ ] Members can read history but cannot mutate or delete it.
 - [ ] Failed writes create no history row.
 
 ## Security
 - [ ] RLS blocks a non-member from reading another couple's records.
-- [ ] RLS blocks a non-member from changing plan/history.
+- [ ] RLS blocks a non-member from changing plan/history/moments.
+- [ ] Private Storage blocks non-members from downloading another couple's media.
 - [ ] No privileged backend key is shipped in the app.
 - [ ] Pairing redemption is atomic and single-use.
 
 ## Release gate
 - [ ] Xcode build succeeds.
-- [ ] Unit tests cover time conversion, countdown states, and invitation validation.
-- [ ] Integration tests cover RLS, pairing race, plan update + history atomicity.
-- [ ] Two physical iPhones verify synchronization and widget behavior.
+- [ ] Unit tests cover date arithmetic, countdown states, image validation and invitation validation.
+- [ ] Integration tests cover RLS, pairing race, plan update + history atomicity and private media access.
+- [ ] Two physical iPhones verify synchronization and moments delivery.
+- [ ] Camera/photo permissions, App Group entitlement and WidgetKit behavior are verified on device.
 - [ ] TestFlight signing and App Group entitlement are configured.
