@@ -30,11 +30,23 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
+      - name: Select available iPhone Simulator
+        id: simulator
+        run: |
+          SIMULATOR_ID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid // empty')"
+          if [ -z "$SIMULATOR_ID" ]; then
+            echo "No available iPhone Simulator was found on this runner."
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "Selected iPhone Simulator: $SIMULATOR_ID"
+          echo "id=$SIMULATOR_ID" >> "$GITHUB_OUTPUT"
+
       - name: Run relationship date unit tests
         run: |
           xcodebuild \
             -project ios/MinsSeGapNhau.xcodeproj \
             -scheme MinsSeGapNhau \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}" \
             CODE_SIGNING_ALLOWED=NO \
             test
