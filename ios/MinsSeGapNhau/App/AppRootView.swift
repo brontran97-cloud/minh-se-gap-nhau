@@ -12,6 +12,8 @@ struct AppRootView: View {
                 switch backend.state {
                 case .localOnly, .signedOut:
                     AuthenticationView()
+                case .passwordRecovery:
+                    PasswordRecoveryView()
                 case .loading:
                     loadingView
                 case .signedIn:
