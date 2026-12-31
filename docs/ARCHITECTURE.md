@@ -6,6 +6,26 @@ The product is a native iOS app implemented in SwiftUI, with a WidgetKit extensi
 
 ## Components
 
+### Authentication and account identity
+
+- Supabase Auth is the identity source; every person signs in with an independent user ID.
+- Supported entry points: native Sign in with Apple (ID token + per-request nonce), Google OAuth through the Supabase Swift SDK, and email/password registration and sign-in.
+- Email registration requires a verified email before the account is treated as ready. Password reset uses the app callback URL.
+- Store editable display name and avatar in `profiles.user_id`, never in a couple-wide profile row.
+- Local profile cache keys and avatar directories are scoped by authenticated user ID. Signing out and switching accounts must not expose the previous account's local profile.
+- Apple Sign In capability must be enabled for bundle ID `vn.brontran.minhsegapnhau` in the Apple Developer account. Register that App ID in Supabase Auth's Apple provider configuration.
+- Enable Google in Supabase Auth and register `minhsegapnhau://auth-callback` in the Supabase redirect allow list. Keep provider secrets in the Supabase dashboard; never in the iOS app.
+
+### Pairing invitation links and unlinking
+
+- A share link uses `minhsegapnhau://pair?token=<raw-token>`; the app validates the token format and retains the pending invitation through sign-in.
+- Generate a 256-bit random token on device; store only its SHA-256 hash in the database. The token is single-use and expires after 24 hours.
+- A successful redemption is performed by an authenticated transaction. A couple has at most two active members and each user can belong to at most one active couple.
+- Unlinking is explicit and atomic: mark both memberships inactive and expire pending invitations. Only after this operation can either account create or accept a new invitation.
+- Historical couple records remain archived; active membership checks must be used by all RLS helpers and repositories.
+- Custom-scheme invite links require the app to be installed. A universal HTTPS link requires a verified domain and Associated Domains configuration, which is not configured in this repository yet.
+
+
 ### iOS app
 
 - SwiftUI for navigation, screens, forms and app state.
