@@ -2,7 +2,7 @@
 
 - Project: Mình Sẽ Gặp Nhau
 - Project ID: MSGN-IOS
-- Run ID: MSGN-20261231-03
+- Run ID: MSGN-20261231-04
 - Status: PARTIAL
 - Repository: https://github.com/brontran97-cloud/minh-se-gap-nhau
 - Branch: feature/relationship-moments
@@ -11,61 +11,57 @@
 - Last source update: 2026-12-31
 
 ## Product goal
-A native iOS app for two partners with reunion countdown, relationship milestones, private camera-first moments, editable personal profiles, authentication, pairing, and secure cross-device synchronization.
+A native iOS app for two partners with reunion countdown, relationship milestones, private camera-first moments, independent user profiles, secure authentication, two-person pairing and cross-device synchronization.
 
 ## Non-negotiable constraints
-- Keep source code, identifiers, filenames, comments, and technical documentation in English.
+- Keep source code, identifiers, filenames, comments and technical documentation in English.
 - Keep user-facing app copy in Vietnamese.
 - Preserve the camera-first Moments flow.
-- Keep the app usable in local-only mode without Supabase configuration.
-- Never commit service-role keys or other secrets.
+- Keep local-only mode usable without Supabase configuration.
+- Never commit provider secrets, publishable keys or service-role keys.
 - Do not merge the PR or modify main.
-- Do not claim backend synchronization until a live Supabase project and two-device tests pass.
+- Do not claim remote behavior until a live Supabase project and two-account/device tests pass.
 
-## Implemented source
-- [x] SwiftUI camera-first Moments with AVFoundation, PhotosUI fallback, photo review, optional caption and opt-in one-shot place label.
-- [x] Local editable display name and avatar with draft/cancel behavior.
-- [x] Local avatar persistence and image resizing.
-- [x] Relationship duration and anniversary calculation with month-end, leap-year and timezone tests.
-- [x] Supabase Swift SDK pinned to 2.56.0.
-- [x] Supabase configuration parser validates HTTPS remote URLs, local development URLs, empty and unresolved settings.
-- [x] One app-level Supabase backend owns client and authentication state.
-- [x] Email OTP input validation requires a valid normalized email and six ASCII digits.
-- [x] Remote profile repository supports profile upsert, immutable avatar upload keys, signed avatar URLs and cleanup after profile update.
-- [x] Local profile, Supabase configuration and authentication validator unit tests added.
-- [x] Duplicate Supabase client and authentication service implementations removed.
-- [x] Profile migration and private avatar bucket policies added as source.
-- [x] Relationship/moments migration grants explicit authenticated read access under RLS.
-- [x] Moment publish RPC verifies the private media object exists before publishing metadata.
-- [x] WidgetKit extension metadata and bundle version configuration present.
-- [x] Core Location delegate uses @preconcurrency conformance.
-- [x] README repository layout matches the current native source tree.
-- [x] CI runs on pull request updates and manual dispatch with concurrency cancellation.
+## Implemented source in this update
+- [x] Romantic long-distance welcome screen with native Apple, Google and email entry points.
+- [x] Email/password sign-in, account registration, password reset and password validation.
+- [x] Native Sign in with Apple using an ID token and SHA-256 nonce.
+- [x] Google OAuth via Supabase Swift SDK and app callback URL.
+- [x] App URL router for pending one-time pairing links; pending link survives sign-in.
+- [x] 256-bit invitation token, URL-safe validation and SHA-256 hash-at-rest contract.
+- [x] Shareable app deep link with 24-hour expiry and single-use redemption.
+- [x] Explicit unlink UI and server RPC source that deactivates both memberships and expires outstanding invitations atomically.
+- [x] Active membership uniqueness and two-member enforcement migration.
+- [x] Per-account local profile name key and avatar folder; remote profile remains keyed by auth user ID.
+- [x] Apple Sign In entitlement and custom URL scheme in XcodeGen configuration.
+- [x] Unit tests added for password boundaries and invitation deep-link token validation.
+- [x] Camera-first Moments source remains unchanged.
 
-## Verification status
-- [ ] Latest PR workflow run for head 0b12c4e284b71a1bfaa1132773648a34f64cced6 is queued; no full Xcode build or XCTest pass is claimed.
-- [ ] GitHub Actions has repeatedly cancelled superseded PR runs; latest queued run must complete before accepting this source update.
-- [ ] Supabase SDK integration compile is pending CI.
-- [ ] Remote profile repository exists but is not yet wired into the profile editor.
-- [ ] Pairing UI and invitation repository are not implemented.
-- [ ] Moments are still local-only and are not delivered to the partner.
-- [ ] Physical iPhone camera, flash, permissions and layout have not been tested.
+## Verification
+- [ ] GitHub Actions XcodeGen/build/XCTest run for the latest PR head must complete.
+- [ ] Apple Sign In requires Apple Developer capability and Supabase Apple provider configuration.
+- [ ] Google OAuth requires Supabase provider configuration and redirect allow-list entry.
+- [ ] Email confirmation and password reset require a configured Supabase Auth project and callback allow-list.
+- [ ] Pairing migration is source-only; SQL execution and concurrent two-account redemption have not been run against a live database.
+- [ ] Custom scheme opens the app only when installed; universal HTTPS links are not configured.
+- [ ] Two real accounts and two physical devices have not been tested.
 
 ## Backend status
-- User explicitly declined Supabase project creation for now.
-- No Supabase project, URL or publishable key is configured.
-- Migrations are source-only and have not been applied.
-- Auth, pairing, profile sync, Realtime and media upload cannot be end-to-end tested.
+- User previously declined creating a Supabase project. No Supabase URL or publishable key is configured.
+- All database migrations remain source-only and unapplied.
+- Do not deploy backend or claim production authentication/pairing until the owner provisions and approves Supabase.
 
-## Next implementation order
-1. Complete the latest iOS CI build and XCTest run; fix compile/test errors before new features.
-2. Add and test invitation token generation/hashing and pairing repository source without applying migrations.
-3. Wire local profile UI to the optional remote profile repository with safe local-only fallback.
-4. Add relationship state repository and camera-first moment upload repository after reviewing the matching SQL RPC contracts.
-5. Run backend integration and two-device tests only after the owner provisions Supabase.
+## Next actions
+1. Wait for the latest GitHub Actions run and fix all compile/test failures.
+2. Review SQL migration lock ordering, active-member uniqueness and RLS after the CI pass.
+3. Provision/configure Supabase only with explicit owner approval; configure Apple and Google providers and redirect allow-list.
+4. Apply reviewed migrations and run two-account tests for invite, duplicate/reused/expired invite, third-member rejection, unlink and re-pair.
+5. Validate native Apple sign-in on a provisioned iOS device and test profile isolation after account switching.
 
 ## Current behavior truth
-- Local profile changes persist on this iPhone.
-- Moments capture/review/feed remain local-only.
-- Supabase auth code is present but cannot be used until project configuration is supplied.
-- No migration has been applied to a live database.
+- UI and client-side auth/pairing source have been committed to the feature branch.
+- Auth providers and pairing cannot complete until Supabase and Apple/Google provider configuration exists.
+- Invite links use a custom URL scheme and require the app to be installed.
+- Profiles are scoped by authenticated user ID on the remote database and by user ID in local cache.
+- Moments capture/review/feed remain local-only; partner delivery is not implemented.
+- No live backend mutation, Build, Publish or PR merge has been performed.
