@@ -13,7 +13,7 @@ private struct LocalMoment: Identifiable {
 }
 
 struct MomentsView: View {
-    @EnvironmentObject private var backend: SupabaseBackend
+    @EnvironmentObject private var backend: CloudflareBackend
     @StateObject private var camera = LiveCameraModel()
     @StateObject private var placeProvider = OneShotLocationProvider()
     @State private var profileDisplayName = ""
@@ -97,9 +97,9 @@ struct MomentsView: View {
         LocalProfileStorage.normalizedDisplayName(profileDisplayName) ?? "Bạn"
     }
 
-    private var sharedRepository: SupabaseSharedSpaceRepository? {
+    private var sharedRepository: CloudflareSharedSpaceRepository? {
         guard backend.currentUserID != nil, let client = backend.client else { return nil }
-        return SupabaseSharedSpaceRepository(client: client)
+        return CloudflareSharedSpaceRepository(client: client)
     }
 
     @MainActor
