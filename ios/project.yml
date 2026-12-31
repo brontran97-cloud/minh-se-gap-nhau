@@ -29,6 +29,17 @@ targets:
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Chỉ lấy tên địa điểm một lần khi bạn bật chia sẻ vị trí cho khoảnh khắc hiện tại."
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: MinsSeGapNhau/Resources/MinsSeGapNhau.entitlements
+  MinsSeGapNhauTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: MinsSeGapNhauTests
+    dependencies:
+      - target: MinsSeGapNhau
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: vn.brontran.minhsegapnhau.tests
+        GENERATE_INFOPLIST_FILE: YES
   MinsSeGapNhauWidgets:
     type: app-extension
     platform: iOS
@@ -50,4 +61,5 @@ schemes:
         MinsSeGapNhau: all
         MinsSeGapNhauWidgets: all
     test:
-      targets: []
+      targets:
+        MinsSeGapNhauTests: {}
