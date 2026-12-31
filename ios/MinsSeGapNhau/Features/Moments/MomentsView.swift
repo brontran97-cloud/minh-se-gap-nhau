@@ -11,36 +11,35 @@ private struct LocalMoment: Identifiable {
 }
 
 struct MomentsView: View {
-    @State private var selectedPhotoItem: PhotosPickerItem?
-    @State private var selectedImage: UIImage?
-    @State private var isCameraPresented = false
-    @State private var caption = ""
+    @StateObject private var camera = LiveCameraModel()
     @StateObject private var placeProvider = OneShotLocationProvider()
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var capturedImage: UIImage?
+    @State private var caption = ""
     @State private var sharesPlace = false
-    @State private var moments: [LocalMoment] = []
+    @State private var isFeedPresented = false
     @State private var statusMessage: String?
+    @State private var moments: [LocalMoment] = []
 
     var body: some View {
         NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 20) {
-                    intro
-                    composer
-                    feed
-                    privacyNote
+            Group {
+                if let capturedImage {
+                    photoReview(image: capturedImage)
+                } else {
+                    liveCamera
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 14)
-                .padding(.bottom, 34)
-                .frame(maxWidth: 600)
-                .frame(maxWidth: .infinity)
             }
-            .background(AppTheme.ivory.ignoresSafeArea())
-            .navigationTitle("Khoảnh khắc")
-            .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $isCameraPresented) {
-                CameraPicker(image: $selectedImage)
-                    .ignoresSafeArea()
+            .background(Color.black.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $isFeedPresented) {
+                feedSheet
+            }
+            .onAppear {
+                camera.start()
+            }
+            .onDisappear {
+                camera.stop()
             }
             .onChange(of: selectedPhotoItem) { _, item in
                 guard let item else { return }
@@ -53,242 +52,337 @@ struct MomentsView: View {
                         return
                     }
                     await MainActor.run {
-                        selectedImage = image
+                        capturedImage = image
                         statusMessage = nil
                     }
                 }
             }
-        }
-    }
-
-    private var intro: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("MỘT CHÚT HÔM NAY CỦA BẠN")
-                .font(AppTypography.label)
-                .tracking(1.8)
-                .foregroundStyle(AppTheme.dustyRose)
-
-            Text("Chia sẻ một khoảnh khắc\nđể người ấy thấy bạn.")
-                .font(AppTypography.pageTitle)
-                .foregroundStyle(AppTheme.charcoal)
-                .accessibilityAddTraits(.isHeader)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text("Một tấm ảnh, vài dòng ngắn — chỉ dành cho hai người.")
-                .font(AppTypography.secondary)
-                .foregroundStyle(AppTheme.muted)
-        }
-    }
-
-    private var composer: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("GỬI MỘT KHOẢNH KHẮC")
-                    .font(AppTypography.label)
-                    .tracking(1.4)
-                    .foregroundStyle(AppTheme.muted)
-
-                Spacer()
-
-                Label("RIÊNG TƯ", systemImage: "lock.shield")
-                    .font(AppTypography.caption.weight(.semibold))
-                    .tracking(0.8)
-                    .foregroundStyle(AppTheme.burgundy)
-            }
-
-            if let selectedImage {
-                ZStack(alignment: .topTrailing) {
-                    Image(uiImage: selectedImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 270)
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-                    Button {
-                        self.selectedImage = nil
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 30, height: 30)
-                            .background(.black.opacity(0.65), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(10)
-                    .accessibilityLabel("Bỏ ảnh đã chọn")
-                }
-            } else {
-                HStack(spacing: 10) {
-                    Button {
-                        isCameraPresented = true
-                    } label: {
-                        captureChoice(
-                            title: "Chụp ảnh",
-                            subtitle: "Mở camera",
-                            symbol: "camera"
-                        )
-                    }
-                    .buttonStyle(.plain)
-
-                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                        captureChoice(
-                            title: "Thư viện",
-                            subtitle: "Chọn một ảnh",
-                            symbol: "photo.on.rectangle"
-                        )
-                    }
-                    .buttonStyle(.plain)
+            .onChange(of: isFeedPresented) { _, isPresented in
+                if isPresented {
+                    camera.stop()
+                } else if capturedImage == nil {
+                    camera.start()
                 }
             }
+        }
+        .tint(.white)
+    }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Đang làm gì?")
-                    .font(AppTypography.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.muted)
+    private var liveCamera: some View {
+        ZStack {
+            CameraPreview(session: camera.session)
+                .ignoresSafeArea()
 
-                TextField("Ví dụ: Đang uống cà phê và nhớ bạn...", text: $caption, axis: .vertical)
-                    .lineLimit(2...4)
-                    .font(AppTypography.secondary)
-                    .padding(12)
-                    .background(AppTheme.ivory, in: RoundedRectangle(cornerRadius: 13))
-                    .foregroundStyle(AppTheme.charcoal)
-            }
+            LinearGradient(
+                stops: [
+                    .init(color: .black.opacity(0.48), location: 0),
+                    .init(color: .clear, location: 0.30),
+                    .init(color: .clear, location: 0.62),
+                    .init(color: .black.opacity(0.76), location: 1)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
 
-            Toggle(isOn: $sharesPlace.animation(.easeInOut(duration: 0.2))) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Label("Chia sẻ vị trí hiện tại", systemImage: "mappin.and.ellipse")
+            VStack(spacing: 0) {
+                cameraHeader
+                Spacer(minLength: 20)
+
+                if let errorMessage = camera.errorMessage {
+                    VStack(spacing: 9) {
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 25))
+                        Text(errorMessage)
+                            .font(AppTypography.secondary)
+                            .multilineTextAlignment(.center)
+                        Button("Thử mở camera") {
+                            camera.start()
+                        }
                         .font(AppTypography.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.charcoal)
-
-                    Text("Chỉ lấy vị trí một lần cho ảnh này")
-                        .font(AppTypography.caption)
-                        .foregroundStyle(AppTheme.muted)
-                }
-            }
-            .tint(AppTheme.burgundy)
-            .onChange(of: sharesPlace) { _, enabled in
-                if enabled {
-                    placeProvider.requestCurrentPlace()
-                } else {
-                    placeProvider.clear()
-                }
-            }
-
-            if sharesPlace {
-                TextField("Tên địa điểm hoặc khu vực", text: $placeProvider.placeLabel)
-                    .font(AppTypography.secondary)
-                    .padding(12)
-                    .background(AppTheme.ivory, in: RoundedRectangle(cornerRadius: 13))
-                    .foregroundStyle(AppTheme.charcoal)
-
-                if placeProvider.isLoading {
-                    Label("Đang xác định địa điểm…", systemImage: "location")
-                        .font(AppTypography.caption)
-                        .foregroundStyle(AppTheme.muted)
-                }
-
-                if let errorMessage = placeProvider.errorMessage {
-                    Text(errorMessage)
-                        .font(AppTypography.caption)
-                        .foregroundStyle(AppTheme.muted)
-                }
-            }
-
-            Button(action: publishLocalMoment) {
-                Label("Gửi khoảnh khắc", systemImage: "paperplane.fill")
-                    .font(AppTypography.secondary.weight(.semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(.white.opacity(0.18), in: Capsule())
+                    }
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(
-                        selectedImage == nil ? AppTheme.muted.opacity(0.45) : AppTheme.burgundy,
-                        in: Capsule()
-                    )
+                    .padding(18)
+                    .background(.black.opacity(0.42), in: RoundedRectangle(cornerRadius: 18))
+                    .padding(.horizontal, 28)
+                }
+
+                if let statusMessage {
+                    Text(statusMessage)
+                        .font(AppTypography.caption)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.black.opacity(0.35), in: Capsule())
+                        .padding(.top, 14)
+                }
+
+                Spacer(minLength: 24)
+                cameraControls
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 16)
+            .padding(.bottom, 28)
+        }
+        .background(Color.black)
+        .ignoresSafeArea()
+    }
+
+    private var cameraHeader: some View {
+        HStack(spacing: 11) {
+            HStack(spacing: 8) {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color(red: 0.93, green: 0.65, blue: 0.72))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("KHOẢNH KHẮC")
+                        .font(AppTypography.label)
+                        .tracking(1.2)
+                        .foregroundStyle(.white)
+
+                    Text("Chỉ hai chúng mình")
+                        .font(AppTypography.caption)
+                        .foregroundStyle(.white.opacity(0.76))
+                }
+            }
+
+            Spacer()
+
+            Button {
+                isFeedPresented = true
+            } label: {
+                Image(systemName: "square.stack")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 42, height: 42)
+                    .background(.black.opacity(0.28), in: Circle())
+            }
+            .accessibilityLabel("Xem ảnh của hai bạn")
+
+            Button {
+                camera.toggleFlash()
+            } label: {
+                Image(systemName: camera.flashEnabled ? "bolt.fill" : "bolt.slash")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(camera.hasFlash ? .white : .white.opacity(0.4))
+                    .frame(width: 42, height: 42)
+                    .background(.black.opacity(0.28), in: Circle())
+            }
+            .disabled(!camera.hasFlash)
+            .accessibilityLabel(camera.flashEnabled ? "Tắt đèn flash" : "Bật đèn flash")
+        }
+    }
+
+    private var cameraControls: some View {
+        HStack(alignment: .center) {
+            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                Image(systemName: "photo.on.rectangle")
+                    .font(.system(size: 21, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 54, height: 54)
+                    .background(.black.opacity(0.30), in: Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.4), lineWidth: 1))
+            }
+            .accessibilityLabel("Chọn ảnh từ thư viện")
+
+            Spacer()
+
+            Button {
+                camera.capture { image in
+                    guard let image else {
+                        statusMessage = "Chưa chụp được ảnh. Vui lòng thử lại."
+                        return
+                    }
+                    capturedImage = image
+                    caption = ""
+                    sharesPlace = false
+                    placeProvider.clear()
+                    statusMessage = nil
+                }
+            } label: {
+                Circle()
+                    .fill(.white)
+                    .frame(width: 66, height: 66)
+                    .overlay(Circle().stroke(.white.opacity(0.72), lineWidth: 5).padding(-7))
+                    .shadow(color: .black.opacity(0.24), radius: 10, y: 4)
             }
             .buttonStyle(.plain)
-            .disabled(selectedImage == nil)
+            .disabled(!camera.isReady)
+            .opacity(camera.isReady ? 1 : 0.55)
+            .accessibilityLabel("Chụp khoảnh khắc")
 
-            if let statusMessage {
-                Text(statusMessage)
-                    .font(AppTypography.caption)
-                    .foregroundStyle(AppTheme.muted)
+            Spacer()
+
+            Button {
+                camera.switchCamera()
+            } label: {
+                Image(systemName: "arrow.triangle.2.circlepath.camera")
+                    .font(.system(size: 21, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 54, height: 54)
+                    .background(.black.opacity(0.30), in: Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.4), lineWidth: 1))
             }
+            .accessibilityLabel("Đổi camera trước và sau")
         }
-        .padding(16)
-        .background(AppTheme.paper, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 21, style: .continuous)
-                .stroke(AppTheme.border, lineWidth: 0.8)
-        }
-        .shadow(color: AppTheme.charcoal.opacity(0.04), radius: 16, x: 0, y: 7)
+        .padding(.horizontal, 5)
     }
 
-    private func captureChoice(title: String, subtitle: String, symbol: String) -> some View {
-        VStack(spacing: 9) {
-            Image(systemName: symbol)
-                .font(.system(size: 22, weight: .light))
-                .foregroundStyle(AppTheme.burgundy)
+    private func photoReview(image: UIImage) -> some View {
+        ZStack {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+                .ignoresSafeArea()
 
-            Text(title)
-                .font(AppTypography.caption.weight(.semibold))
-                .foregroundStyle(AppTheme.charcoal)
+            LinearGradient(
+                colors: [.black.opacity(0.35), .clear, .black.opacity(0.82)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
 
-            Text(subtitle)
-                .font(AppTypography.caption)
-                .foregroundStyle(AppTheme.muted)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 126)
-        .background(AppTheme.ivory, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .stroke(AppTheme.border, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-    }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Button {
+                        discardPhoto()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 42, height: 42)
+                            .background(.black.opacity(0.32), in: Circle())
+                    }
+                    .accessibilityLabel("Chụp lại")
 
-    private var feed: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("DÒNG KHOẢNH KHẮC")
-                    .font(AppTypography.label)
-                    .tracking(1.5)
-                    .foregroundStyle(AppTheme.muted)
-                    .accessibilityAddTraits(.isHeader)
+                    Spacer()
+
+                    Label("CHỈ HAI CHÚNG MÌNH", systemImage: "lock.fill")
+                        .font(AppTypography.label)
+                        .tracking(0.8)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(.black.opacity(0.32), in: Capsule())
+                }
 
                 Spacer()
 
-                Text("\(moments.count) ảnh")
+                VStack(alignment: .leading, spacing: 13) {
+                    Text("Gửi cho người ấy")
+                        .font(AppTypography.sectionTitle)
+                        .foregroundStyle(.white)
+
+                    TextField(
+                        "",
+                        text: $caption,
+                        prompt: Text("Viết một dòng cho khoảnh khắc này…").foregroundColor(.white.opacity(0.72)),
+                        axis: .vertical
+                    )
+                    .lineLimit(1...3)
+                    .font(AppTypography.secondary)
+                    .foregroundStyle(.white)
+                    .padding(13)
+                    .background(.black.opacity(0.30), in: RoundedRectangle(cornerRadius: 14))
+
+                    Button {
+                        sharesPlace.toggle()
+                        if sharesPlace {
+                            placeProvider.requestCurrentPlace()
+                        } else {
+                            placeProvider.clear()
+                        }
+                    } label: {
+                        Label(
+                            sharesPlace ? (placeProvider.placeLabel.isEmpty ? "Đang thêm địa điểm…" : placeProvider.placeLabel) : "Thêm địa điểm",
+                            systemImage: "mappin.and.ellipse"
+                        )
+                        .font(AppTypography.caption.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.92))
+                    }
+
+                    if let errorMessage = placeProvider.errorMessage, sharesPlace {
+                        Text(errorMessage)
+                            .font(AppTypography.caption)
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+
+                    HStack(spacing: 12) {
+                        Button("Chụp lại") {
+                            discardPhoto()
+                        }
+                        .font(AppTypography.secondary.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 15)
+                        .background(.white.opacity(0.18), in: Capsule())
+
+                        Button(action: sendMoment) {
+                            Label("Gửi ảnh", systemImage: "paperplane.fill")
+                                .font(AppTypography.secondary.weight(.semibold))
+                                .foregroundStyle(AppTheme.charcoal)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 15)
+                                .background(.white, in: Capsule())
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 16)
+            .padding(.bottom, 28)
+        }
+        .background(Color.black)
+        .ignoresSafeArea()
+    }
+
+    private var feedSheet: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 14) {
+                    if moments.isEmpty {
+                        ContentUnavailableView(
+                            "Chưa có ảnh nào",
+                            systemImage: "photo.on.rectangle.angled",
+                            description: Text("Những khoảnh khắc hai người gửi cho nhau sẽ xuất hiện tại đây.")
+                        )
+                        .padding(.top, 56)
+                    } else {
+                        ForEach(moments) { moment in
+                            momentCard(moment)
+                        }
+                    }
+
+                    Label(
+                        "Bản thử nghiệm hiện lưu ảnh trên thiết bị này; chưa đồng bộ sang điện thoại người kia.",
+                        systemImage: "info.circle"
+                    )
                     .font(AppTypography.caption)
                     .foregroundStyle(AppTheme.muted)
-            }
-
-            if moments.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "camera")
-                        .font(.system(size: 24, weight: .ultraLight))
-                        .foregroundStyle(AppTheme.dustyRose)
-
-                    Text("Chưa có khoảnh khắc nào")
-                        .font(AppTypography.sectionTitle)
-                        .foregroundStyle(AppTheme.charcoal)
-
-                    Text("Bức ảnh đầu tiên sẽ bắt đầu dòng khoảnh khắc của hai người.")
-                        .font(AppTypography.caption)
-                        .foregroundStyle(AppTheme.muted)
-                        .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 30)
-                .background(AppTheme.paper, in: RoundedRectangle(cornerRadius: 18))
-            } else {
-                ForEach(moments) { moment in
-                    momentCard(moment)
+                .padding(18)
+            }
+            .background(AppTheme.ivory.ignoresSafeArea())
+            .navigationTitle("Ảnh của hai bạn")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Đóng") {
+                        isFeedPresented = false
+                    }
+                    .foregroundStyle(AppTheme.burgundy)
                 }
             }
         }
+        .presentationDetents([.large])
     }
 
     private func momentCard(_ moment: LocalMoment) -> some View {
@@ -297,7 +391,7 @@ struct MomentsView: View {
                 Text("B")
                     .font(AppTypography.caption.weight(.semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 32, height: 32)
                     .background(AppTheme.burgundy, in: Circle())
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -314,62 +408,66 @@ struct MomentsView: View {
                 Image(systemName: "heart")
                     .foregroundStyle(AppTheme.dustyRose)
             }
-            .padding(12)
+            .padding(13)
 
             Image(uiImage: moment.image)
                 .resizable()
                 .scaledToFill()
                 .frame(maxWidth: .infinity)
-                .frame(height: 260)
+                .frame(height: 300)
                 .clipped()
 
-            VStack(alignment: .leading, spacing: 7) {
-                if !moment.caption.isEmpty {
-                    Text(moment.caption)
-                        .font(AppTypography.secondary)
-                        .foregroundStyle(AppTheme.charcoal)
-                }
+            if !moment.caption.isEmpty || moment.place != nil {
+                VStack(alignment: .leading, spacing: 7) {
+                    if !moment.caption.isEmpty {
+                        Text(moment.caption)
+                            .font(AppTypography.secondary)
+                            .foregroundStyle(AppTheme.charcoal)
+                    }
 
-                if let place = moment.place, !place.isEmpty {
-                    Label(place, systemImage: "mappin.and.ellipse")
-                        .font(AppTypography.caption)
-                        .foregroundStyle(AppTheme.muted)
+                    if let place = moment.place, !place.isEmpty {
+                        Label(place, systemImage: "mappin.and.ellipse")
+                            .font(AppTypography.caption)
+                            .foregroundStyle(AppTheme.muted)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(13)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(13)
         }
         .background(AppTheme.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private var privacyNote: some View {
-        Label(
-            "Bản thử nghiệm chỉ lưu ảnh trong phiên ứng dụng này. Ảnh chưa được tải lên hoặc đồng bộ sang điện thoại người kia.",
-            systemImage: "info.circle"
-        )
-        .font(AppTypography.caption)
-        .foregroundStyle(AppTheme.muted)
-        .fixedSize(horizontal: false, vertical: true)
+    private func discardPhoto() {
+        capturedImage = nil
+        selectedPhotoItem = nil
+        caption = ""
+        sharesPlace = false
+        placeProvider.clear()
+        camera.start()
     }
 
-    private func publishLocalMoment() {
-        guard let selectedImage else { return }
+    private func sendMoment() {
+        guard let capturedImage else { return }
         let trimmedPlace = placeProvider.placeLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         let place = sharesPlace && !trimmedPlace.isEmpty ? trimmedPlace : nil
+
         moments.insert(
             LocalMoment(
-                image: selectedImage,
+                image: capturedImage,
                 caption: caption.trimmingCharacters(in: .whitespacesAndNewlines),
-                place: place?.isEmpty == true ? nil : place
+                place: place
             ),
             at: 0
         )
-        self.selectedImage = nil
+
+        self.capturedImage = nil
         selectedPhotoItem = nil
         caption = ""
-        placeProvider.clear()
         sharesPlace = false
-        statusMessage = "Đã thêm vào dòng khoảnh khắc trên thiết bị này."
+        placeProvider.clear()
+        statusMessage = "Đã lưu bản xem trước trên thiết bị này."
+        camera.start()
     }
 }
