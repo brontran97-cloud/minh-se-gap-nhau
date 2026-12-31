@@ -15,6 +15,11 @@ final class PairingTokenCodecTests: XCTestCase {
         })
     }
 
+    func testGeneratedTokenPassesDeepLinkValidation() throws {
+        XCTAssertTrue(PairingTokenCodec.isValid(try PairingTokenCodec.generate()))
+        XCTAssertFalse(PairingTokenCodec.isValid("bad-token"))
+    }
+
     func testGeneratedTokensAreUnique() throws {
         let firstToken = try PairingTokenCodec.generate()
         let secondToken = try PairingTokenCodec.generate()
