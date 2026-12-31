@@ -72,7 +72,7 @@ create policy profiles_update_self
 revoke all on public.profiles from anon, authenticated;
 grant select, insert, update on public.profiles to authenticated;
 
--- Avatar keys use: <user_id>/avatar.jpg.
+-- Avatar keys use: <user_id>/avatar-<uuid>.jpg.
 -- The bucket remains private; partner reads are authorized through couple membership.
 insert into storage.buckets (
   id,
