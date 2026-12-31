@@ -299,6 +299,12 @@ begin
   returning storage_key into object_key;
 
   if object_key is null then
+    select m.storage_key into object_key
+    from public.moments m
+    where m.id = p_moment_id and m.author_user_id = caller_id and m.deleted_at is not null;
+  end if;
+
+  if object_key is null then
     raise exception 'moment_not_found_or_not_owned' using errcode = '42501';
   end if;
 
@@ -346,7 +352,7 @@ create policy couple_moments_upload_own
     bucket_id = 'couple-moments'
     and public.is_couple_member(((storage.foldername(name))[1])::uuid)
     and (storage.foldername(name))[2] = auth.uid()::text
-    and coalesce(array_length(storage.foldername(name), 1), 0) = 3
+    and coalesce(array_length(storage.foldername(name), 1), 0) = 2
   );
 
 drop policy if exists couple_moments_delete_own on storage.objects;
