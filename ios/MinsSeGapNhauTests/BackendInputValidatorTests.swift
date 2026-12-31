@@ -21,6 +21,12 @@ final class BackendInputValidatorTests: XCTestCase {
         XCTAssertNil(BackendInputValidator.normalizedEmail("hello@@example.com"))
     }
 
+    func testPasswordRequiresEightTo128Characters() {
+        XCTAssertFalse(BackendInputValidator.isValidPassword("short7"))
+        XCTAssertTrue(BackendInputValidator.isValidPassword("long-enough-password"))
+        XCTAssertFalse(BackendInputValidator.isValidPassword(String(repeating: "a", count: 129)))
+    }
+
     func testSixDigitEmailCodeIsAccepted() {
         XCTAssertTrue(BackendInputValidator.isValidEmailCode(" 123456 "))
     }
