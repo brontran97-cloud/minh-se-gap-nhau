@@ -10,6 +10,10 @@ struct PairingInvitation: Equatable, Sendable {
     let id: UUID
     let token: String
     let expiresAt: Date
+
+    var shareURL: URL {
+        URL(string: "minhsegapnhau://pair?token=\(token)")!
+    }
 }
 
 private struct CoupleMembershipRecord: Decodable {
@@ -54,6 +58,7 @@ final class SupabasePairingRepository {
             .from("couple_members")
             .select("couple_id,user_id")
             .eq("user_id", value: session.user.id.uuidString)
+            .eq("is_active", value: true)
             .limit(1)
             .execute()
             .value
@@ -66,6 +71,7 @@ final class SupabasePairingRepository {
             .from("couple_members")
             .select("couple_id,user_id")
             .eq("couple_id", value: ownMembership.coupleID.uuidString)
+            .eq("is_active", value: true)
             .execute()
             .value
 
@@ -104,23 +110,21 @@ final class SupabasePairingRepository {
             .execute()
             .value
 
-        return PairingInvitation(
-            id: invitationID,
-            token: token,
-            expiresAt: expiresAt
-        )
+        return PairingInvitation(id: invitationID, token: token, expiresAt: expiresAt)
     }
 
     func redeemInvitation(_ token: String) async throws -> UUID {
         let tokenHash = try PairingTokenCodec.sha256Hash(for: token)
         let parameters = RedeemInvitationParameters(pTokenHash: tokenHash)
-
         let coupleID: UUID = try await client
             .rpc("redeem_invitation", params: parameters)
             .execute()
             .value
-
         return coupleID
+    }
+
+    func endCurrentCouple() async throws {
+        let _: UUID = try await client.rpc("end_couple").execute().value
     }
 
     private static func iso8601String(from date: Date) -> String {
@@ -137,7 +141,7 @@ enum PairingRepositoryError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .coupleRequired:
-            return "Bạn cần tạo không gian riêng trước khi tạo mã mời."
+            return "Bạn cần tạo không gian riêng trước khi gửi lời mời."
         case .coupleAlreadyFull:
             return "Không gian này đã có đủ hai thành viên."
         }
