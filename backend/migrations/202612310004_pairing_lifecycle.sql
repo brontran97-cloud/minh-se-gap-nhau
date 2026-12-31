@@ -153,6 +153,7 @@ as $$
 declare
   caller_id uuid := auth.uid();
   invite_row public.invitations%rowtype;
+  target_couple_id uuid;
   active_member_count integer;
 begin
   if caller_id is null then
@@ -170,22 +171,25 @@ begin
 
   -- Read the target couple first, then lock couple before invitation.
   -- This lock order matches create_invitation and prevents lock inversion.
-  select couple_id into invite_row.couple_id
+  select couple_id into target_couple_id
   from public.invitations
   where token_hash = p_token_hash;
 
-  if invite_row.couple_id is null then
+  if target_couple_id is null then
     raise exception 'invitation_invalid_expired_or_used' using errcode = '22023';
   end if;
 
-  perform 1 from public.couples where id = invite_row.couple_id for update;
+  perform 1 from public.couples where id = target_couple_id for update;
 
   select * into invite_row
   from public.invitations
   where token_hash = p_token_hash
   for update;
 
-  if not found or invite_row.redeemed_at is not null or invite_row.expires_at <= now() then
+  if not found
+     or invite_row.couple_id <> target_couple_id
+     or invite_row.redeemed_at is not null
+     or invite_row.expires_at <= now() then
     raise exception 'invitation_invalid_expired_or_used' using errcode = '22023';
   end if;
 
