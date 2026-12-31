@@ -64,8 +64,7 @@ final class SupabaseBackend: ObservableObject {
             throw BackendError.notConfigured
         }
 
-        let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard normalizedEmail.contains("@"), normalizedEmail.count <= 254 else {
+        guard let normalizedEmail = BackendInputValidator.normalizedEmail(email) else {
             throw BackendError.invalidEmail
         }
 
@@ -80,12 +79,14 @@ final class SupabaseBackend: ObservableObject {
             throw BackendError.notConfigured
         }
 
-        let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let normalizedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard normalizedEmail.contains("@"), normalizedCode.count >= 4 else {
+        guard
+            let normalizedEmail = BackendInputValidator.normalizedEmail(email),
+            BackendInputValidator.isValidEmailCode(code)
+        else {
             throw BackendError.invalidVerificationCode
         }
+
+        let normalizedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
 
         _ = try await client.auth.verifyOTP(
             email: normalizedEmail,
