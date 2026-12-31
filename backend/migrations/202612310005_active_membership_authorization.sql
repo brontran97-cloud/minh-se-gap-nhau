@@ -64,6 +64,16 @@ begin
   where id = caller_couple_id
   for update;
 
+  if not exists (
+    select 1
+    from public.couple_members
+    where couple_id = caller_couple_id
+      and user_id = caller_id
+      and is_active
+  ) then
+    raise exception 'active_couple_required' using errcode = '42501';
+  end if;
+
   select plan_id
     into existing_plan_id
   from public.reunion_history
@@ -183,7 +193,20 @@ begin
     raise exception 'active_couple_required' using errcode = '42501';
   end if;
 
-  perform pg_advisory_xact_lock(hashtextextended(caller_couple_id::text, 1));
+  perform 1
+  from public.couples
+  where id = caller_couple_id
+  for update;
+
+  if not exists (
+    select 1
+    from public.couple_members
+    where couple_id = caller_couple_id
+      and user_id = caller_id
+      and is_active
+  ) then
+    raise exception 'active_couple_required' using errcode = '42501';
+  end if;
 
   select rh.id
     into new_history_id
@@ -299,6 +322,21 @@ begin
     raise exception 'active_couple_required' using errcode = '42501';
   end if;
 
+  perform 1
+  from public.couples
+  where id = caller_couple_id
+  for update;
+
+  if not exists (
+    select 1
+    from public.couple_members
+    where couple_id = caller_couple_id
+      and user_id = caller_id
+      and is_active
+  ) then
+    raise exception 'active_couple_required' using errcode = '42501';
+  end if;
+
   if p_storage_key !~ (
     '^' || caller_couple_id::text || '/' || caller_id::text || '/' ||
     p_moment_id::text || '\.(jpg|jpeg|png|webp|heic)$'
@@ -381,6 +419,21 @@ begin
     raise exception 'active_couple_required' using errcode = '42501';
   end if;
 
+  perform 1
+  from public.couples
+  where id = caller_couple_id
+  for update;
+
+  if not exists (
+    select 1
+    from public.couple_members
+    where couple_id = caller_couple_id
+      and user_id = caller_id
+      and is_active
+  ) then
+    raise exception 'active_couple_required' using errcode = '42501';
+  end if;
+
   update public.moments
   set deleted_at = now()
   where id = p_moment_id
@@ -457,3 +510,152 @@ create policy profile_avatars_read_self_or_partner
         )
     )
   );
+
+
+-- Serialize invitation creation with unlink. Re-check membership after taking
+-- the same couple-row lock used by end_couple and invitation redemption.
+create or replace function public.create_invitation(
+  p_token_hash text,
+  p_expires_at timestamptz
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  caller_id uuid := auth.uid();
+  caller_couple_id uuid;
+  new_invitation_id uuid;
+begin
+  if caller_id is null then
+    raise exception 'authentication_required' using errcode = '28000';
+  end if;
+
+  if p_token_hash is null or p_token_hash !~ '^[0-9a-f]{64}$' then
+    raise exception 'invalid_invitation_token_hash' using errcode = '22023';
+  end if;
+
+  if p_expires_at <= now() or p_expires_at > now() + interval '24 hours' then
+    raise exception 'invalid_invitation_expiry' using errcode = '22023';
+  end if;
+
+  select couple_id
+    into caller_couple_id
+  from public.couple_members
+  where user_id = caller_id
+    and is_active;
+
+  if caller_couple_id is null then
+    raise exception 'active_couple_required' using errcode = 'P0002';
+  end if;
+
+  perform 1
+  from public.couples
+  where id = caller_couple_id
+  for update;
+
+  if not exists (
+    select 1
+    from public.couple_members
+    where couple_id = caller_couple_id
+      and user_id = caller_id
+      and is_active
+  ) then
+    raise exception 'active_couple_required' using errcode = '42501';
+  end if;
+
+  if (
+    select count(*)
+    from public.couple_members
+    where couple_id = caller_couple_id
+      and is_active
+  ) >= 2 then
+    raise exception 'couple_already_has_two_members' using errcode = '23514';
+  end if;
+
+  update public.invitations
+  set expires_at = now()
+  where couple_id = caller_couple_id
+    and redeemed_at is null
+    and expires_at > now();
+
+  insert into public.invitations (
+    couple_id,
+    token_hash,
+    created_by,
+    expires_at
+  )
+  values (
+    caller_couple_id,
+    p_token_hash,
+    caller_id,
+    p_expires_at
+  )
+  returning id into new_invitation_id;
+
+  return new_invitation_id;
+end;
+$$;
+
+revoke all on function public.create_invitation(text, timestamptz) from public;
+grant execute on function public.create_invitation(text, timestamptz) to authenticated;
+
+-- Re-check after acquiring the couple lock so simultaneous unlink requests
+-- cannot both report success for the same already-ended relationship.
+create or replace function public.end_couple()
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  caller_id uuid := auth.uid();
+  caller_couple_id uuid;
+begin
+  if caller_id is null then
+    raise exception 'authentication_required' using errcode = '28000';
+  end if;
+
+  select couple_id
+    into caller_couple_id
+  from public.couple_members
+  where user_id = caller_id
+    and is_active;
+
+  if caller_couple_id is null then
+    raise exception 'active_couple_not_found' using errcode = 'P0002';
+  end if;
+
+  perform 1
+  from public.couples
+  where id = caller_couple_id
+  for update;
+
+  if not exists (
+    select 1
+    from public.couple_members
+    where couple_id = caller_couple_id
+      and user_id = caller_id
+      and is_active
+  ) then
+    raise exception 'active_couple_not_found' using errcode = 'P0002';
+  end if;
+
+  update public.couple_members
+  set is_active = false
+  where couple_id = caller_couple_id
+    and is_active;
+
+  update public.invitations
+  set expires_at = now()
+  where couple_id = caller_couple_id
+    and redeemed_at is null
+    and expires_at > now();
+
+  return caller_couple_id;
+end;
+$$;
+
+revoke all on function public.end_couple() from public;
+grant execute on function public.end_couple() to authenticated;
