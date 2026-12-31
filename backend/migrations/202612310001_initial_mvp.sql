@@ -262,6 +262,7 @@ declare
   plan_row public.reunion_plans%rowtype;
   previous_at timestamptz;
   previous_timezone text;
+  existing_plan_id uuid;
 begin
   if caller_id is null then
     raise exception 'authentication_required' using errcode = '28000';
@@ -298,14 +299,14 @@ begin
   perform 1 from public.couples where id = caller_couple_id for update;
 
   -- Idempotent retry: return the already committed plan for this operation.
-  select plan_id into plan_row.id
+  select plan_id into existing_plan_id
   from public.reunion_history
   where operation_id = p_operation_id
     and couple_id = caller_couple_id
     and actor_user_id = caller_id;
 
-  if plan_row.id is not null then
-    return plan_row.id;
+  if existing_plan_id is not null then
+    return existing_plan_id;
   end if;
 
   select * into plan_row
