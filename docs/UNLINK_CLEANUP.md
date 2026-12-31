@@ -54,7 +54,7 @@ backend/supabase/
       index.ts
 ```
 
-The function uses `@supabase/server` with both `user` and `secret` authentication modes. The config sets `verify_jwt = false` because the function also accepts a secret API key; the `withSupabase` wrapper performs the actual credential validation. User calls are still validated against the Supabase Auth JWT. Secret keys must never be stored in the iOS app or committed to Git.
+The function uses `@supabase/server` with both `user` and `secret` authentication modes. The config sets `verify_jwt = false` because the function also accepts a secret API key; the `withSupabase` wrapper performs the actual credential validation. User calls are still validated against the Supabase Auth JWT. Supabase's `user` auth mode requires asymmetric JWT signing keys; verify the selected project's Auth signing-key configuration before enabling the function. Secret keys must never be stored in the iOS app or committed to Git.
 
 After the owner provisions and approves a project, use the explicit project reference for every hosted mutation:
 
