@@ -5,10 +5,17 @@ enum LocalProfileStorage {
     static let displayNameKey = "profile.displayName"
     private static let avatarFileName = "profile-avatar.jpg"
 
-    private static var avatarURL: URL? {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
-            .first?
-            .appendingPathComponent("Profile", isDirectory: true)
+    static func displayNameKey(for userID: UUID?) -> String {
+        guard let userID else { return displayNameKey }
+        return "\(displayNameKey).\(userID.uuidString.lowercased())"
+    }
+
+    private static func avatarURL(for userID: UUID?) -> URL? {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Profiles", isDirectory: true)
+        let accountDirectory = userID.map { $0.uuidString.lowercased() } ?? "local"
+        return base?
+            .appendingPathComponent(accountDirectory, isDirectory: true)
             .appendingPathComponent(avatarFileName)
     }
 
@@ -18,8 +25,8 @@ enum LocalProfileStorage {
         return String(trimmed.prefix(40))
     }
 
-    static func loadAvatar() -> UIImage? {
-        guard let url = avatarURL,
+    static func loadAvatar(for userID: UUID? = nil) -> UIImage? {
+        guard let url = avatarURL(for: userID),
               let data = try? Data(contentsOf: url) else {
             return nil
         }
@@ -34,11 +41,10 @@ enum LocalProfileStorage {
         return data
     }
 
-    static func saveAvatar(_ image: UIImage) throws {
-        guard let url = avatarURL else {
+    static func saveAvatar(_ image: UIImage, for userID: UUID? = nil) throws {
+        guard let url = avatarURL(for: userID) else {
             throw ProfileStorageError.applicationSupportUnavailable
         }
-
         let data = try encodedJPEGData(for: image)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
@@ -47,8 +53,8 @@ enum LocalProfileStorage {
         try data.write(to: url, options: .atomic)
     }
 
-    static func removeAvatar() throws {
-        guard let url = avatarURL else {
+    static func removeAvatar(for userID: UUID? = nil) throws {
+        guard let url = avatarURL(for: userID) else {
             throw ProfileStorageError.applicationSupportUnavailable
         }
         guard FileManager.default.fileExists(atPath: url.path) else { return }
