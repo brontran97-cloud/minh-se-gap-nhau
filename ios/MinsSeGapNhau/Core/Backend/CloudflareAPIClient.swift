@@ -156,6 +156,14 @@ actor CloudflareAPIClient {
         return data
     }
 
+    func absoluteURL(path: String, queryItems: [URLQueryItem] = []) throws -> URL {
+        var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+        components?.path = path
+        components?.queryItems = queryItems.isEmpty ? nil : queryItems
+        guard let url = components?.url else { throw URLError(.badURL) }
+        return url
+    }
+
     func webSocketRequest(path: String) async throws -> URLRequest {
         if accessToken == nil, refreshToken != nil { _ = try await restoreSession() }
         guard let accessToken else { throw CloudflareAPIError(statusCode: 401, code: "authentication_required") }
