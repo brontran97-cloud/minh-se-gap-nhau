@@ -62,4 +62,4 @@ schemes:
         MinsSeGapNhauWidgets: all
     test:
       targets:
-        MinsSeGapNhauTests: {}
+        - MinsSeGapNhauTests
