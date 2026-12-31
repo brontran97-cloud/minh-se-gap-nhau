@@ -86,13 +86,13 @@ final class SupabaseProfileRepository {
                 .execute()
         } catch {
             if let uploadedAvatarKey {
-                try? await client.storage.from(bucketName).remove(paths: [uploadedAvatarKey])
+                _ = try? await client.storage.from(bucketName).remove(paths: [uploadedAvatarKey])
             }
             throw error
         }
 
         if let previousAvatarKey, previousAvatarKey != nextAvatarKey {
-            try? await client.storage.from(bucketName).remove(paths: [previousAvatarKey])
+            _ = try? await client.storage.from(bucketName).remove(paths: [previousAvatarKey])
         }
 
         return profile

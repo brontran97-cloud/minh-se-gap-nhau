@@ -26,16 +26,20 @@ enum LocalProfileStorage {
         return UIImage(data: data)
     }
 
+    static func encodedJPEGData(for image: UIImage) throws -> Data {
+        let resizedImage = image.preparingThumbnail(of: CGSize(width: 512, height: 512)) ?? image
+        guard let data = resizedImage.jpegData(compressionQuality: 0.82) else {
+            throw ProfileStorageError.imageEncodingFailed
+        }
+        return data
+    }
+
     static func saveAvatar(_ image: UIImage) throws {
         guard let url = avatarURL else {
             throw ProfileStorageError.applicationSupportUnavailable
         }
 
-        let resizedImage = image.preparingThumbnail(of: CGSize(width: 512, height: 512)) ?? image
-        guard let data = resizedImage.jpegData(compressionQuality: 0.82) else {
-            throw ProfileStorageError.imageEncodingFailed
-        }
-
+        let data = try encodedJPEGData(for: image)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
