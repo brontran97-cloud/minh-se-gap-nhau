@@ -103,6 +103,32 @@ final class SupabaseBackend: ObservableObject {
     }
 }
 
+enum BackendInputValidator {
+    static func normalizedEmail(_ value: String) -> String? {
+        let email = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let parts = email.split(separator: "@", omittingEmptySubsequences: false)
+
+        guard
+            email.count <= 254,
+            parts.count == 2,
+            !parts[0].isEmpty,
+            parts[1].contains("."),
+            !email.contains(where: { $0.isWhitespace })
+        else {
+            return nil
+        }
+
+        return email
+    }
+
+    static func isValidEmailCode(_ value: String) -> Bool {
+        let code = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digits = code.unicodeScalars
+
+        return digits.count == 6 && digits.allSatisfy { (48...57).contains($0.value) }
+    }
+}
+
 enum BackendError: LocalizedError {
     case notConfigured
     case invalidEmail
