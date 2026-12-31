@@ -20,6 +20,17 @@ final class LocalProfileStorageTests: XCTestCase {
 
         XCTAssertEqual(result?.count, 40)
     }
+    func testDisplayNameCacheKeyIsIsolatedPerAccount() {
+        let firstUser = UUID()
+        let secondUser = UUID()
+
+        XCTAssertNotEqual(
+            LocalProfileStorage.displayNameKey(for: firstUser),
+            LocalProfileStorage.displayNameKey(for: secondUser)
+        )
+        XCTAssertEqual(LocalProfileStorage.displayNameKey(for: nil), LocalProfileStorage.displayNameKey)
+    }
+
     func testAvatarCanBeSavedAndLoaded() throws {
         let image = UIImage(systemName: "heart.fill")!
         try LocalProfileStorage.saveAvatar(image)
