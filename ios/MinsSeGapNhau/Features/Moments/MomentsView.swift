@@ -57,6 +57,13 @@ struct MomentsView: View {
                     }
                 }
             }
+            .onChange(of: capturedImage) { _, image in
+                if image != nil {
+                    camera.stop()
+                } else if !isFeedPresented {
+                    camera.start()
+                }
+            }
             .onChange(of: isFeedPresented) { _, isPresented in
                 if isPresented {
                     camera.stop()
