@@ -244,6 +244,15 @@ begin
     raise exception 'moment_storage_key_not_owned_by_caller' using errcode = '42501';
   end if;
 
+  if not exists (
+    select 1
+    from storage.objects object
+    where object.bucket_id = 'couple-moments'
+      and object.name = p_storage_key
+  ) then
+    raise exception 'moment_media_not_uploaded' using errcode = 'P0002';
+  end if;
+
   insert into public.moments (
     id,
     couple_id,
