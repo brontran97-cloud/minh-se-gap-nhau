@@ -1,6 +1,6 @@
 {
   "project_id": "MSGN-IOS",
-  "run_id": "MSGN-20261231-03",
+  "run_id": "MSGN-20261231-05",
   "tasks": [
     {
       "task_id": "MSGN-006",
@@ -114,7 +114,11 @@
         "Auth state restoration verified",
         "Pending invitation is retained while the invitee signs in",
         "Explicit unlink deactivates both members and invalidates outstanding invitations",
-        "Server migration remains unapplied until owner-approved Supabase provisioning"
+        "Server migration remains unapplied until owner-approved Supabase provisioning",
+        "Atomic unlink enqueues cleanup before deactivating both memberships",
+        "Shared Moments metadata, reunion data/history, relationship data/history and invitations are deleted",
+        "Private media cleanup includes unpublished uploads and retries after failure",
+        "UI reports complete deletion only after Storage cleanup succeeds"
       ]
     },
     {
@@ -150,6 +154,51 @@
       "acceptance_criteria": [
         "Camera, flash, picker and safe areas verified on iPhone",
         "Two-device authentication, pairing, profile and moment delivery verified"
+      ]
+    },
+    {
+      "task_id": "MSGN-013",
+      "title": "Implement atomic unlink and retryable private Moments Storage cleanup",
+      "status": "DONE",
+      "depends_on": [
+        "MSGN-010"
+      ],
+      "writes": [
+        "backend/migrations/202612310006_atomic_unlink_cleanup.sql",
+        "backend/functions/process-couple-cleanup/index.ts",
+        "ios/MinsSeGapNhau/Services/SupabasePairingRepository.swift",
+        "ios/MinsSeGapNhau/Features/Couple/PairingView.swift",
+        "docs/UNLINK_CLEANUP.md"
+      ],
+      "acceptance_criteria": [
+        "Unlink transaction revokes access and deletes all shared database records",
+        "Cleanup queue captures published and unpublished couple-scoped media",
+        "Service-role worker removes media in bounded batches and records retryable failures",
+        "iOS client invokes worker and exposes a retry action",
+        "Personal accounts, profiles and avatars remain"
+      ]
+    },
+    {
+      "task_id": "MSGN-014",
+      "title": "Verify unlink cleanup against an owner-approved Supabase project",
+      "status": "BLOCKED",
+      "depends_on": [
+        "MSGN-013",
+        "MSGN-009"
+      ],
+      "writes": [
+        "Supabase database",
+        "Supabase Storage",
+        "Supabase Edge Functions"
+      ],
+      "blocker": "No owner-approved Supabase project is configured; migrations and Edge Function cannot be applied or exercised against a live backend.",
+      "acceptance_criteria": [
+        "Apply migrations 001–006 in order",
+        "Verify both former members lose shared database and Storage access",
+        "Verify shared database rows are removed and personal profiles remain",
+        "Inject Storage failure and confirm retry succeeds",
+        "Verify orphan uploads are removed",
+        "Run concurrent unlink and shared-write race tests"
       ]
     }
   ]
