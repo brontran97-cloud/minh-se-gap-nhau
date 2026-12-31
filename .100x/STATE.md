@@ -2,44 +2,49 @@
 
 - Project: Mình Sẽ Gặp Nhau
 - Project ID: MSGN-IOS
-- Run ID: MSGN-20261231-01
+- Run ID: MSGN-20261231-02
 - Status: PARTIAL
 - Repository: https://github.com/brontran97-cloud/minh-se-gap-nhau
-- Visibility: public (owner explicitly accepted public visibility)
-- Default branch: main
+- Branch: feature/relationship-moments
+- Pull request: https://github.com/brontran97-cloud/minh-se-gap-nhau/pull/1
+- Main branch: unchanged
 - Last verified: 2026-12-31
 
 ## Goal
-Deliver an MVP native iOS app for two partners to pair, set one shared reunion date, synchronize it, view a countdown, and see rescheduling history.
+Deliver a stable native iOS application for two partners with relationship milestones, private camera-first moments, editable personal profiles, account authentication, pairing, and secure cross-device synchronization.
 
-## Decisions
-- SwiftUI + WidgetKit + App Groups.
-- Supabase Auth + PostgreSQL + Realtime + RLS.
-- Vietnamese product UI; English code and folder names.
-- Romantic Luxury 2026 visual direction.
-- No chat, memories, photos, letters, or group spaces in MVP.
+## Constraints
+- Keep all source identifiers, filenames, comments, and code documentation in English.
+- Keep user-facing product copy in Vietnamese.
+- Preserve the existing camera-first Moments experience.
+- Keep the app buildable without local Supabase credentials.
+- Never commit service-role keys or other secrets.
+- Do not merge the pull request or modify main.
 
 ## Completed source work
-- [x] Repository identity, owner permissions, and public visibility verified.
-- [x] Product brief and scope documented.
-- [x] Architecture, data model, and security decisions documented.
-- [x] MVP acceptance criteria documented.
-- [x] SwiftUI app entry point, theme, and countdown screen source added.
-- [x] XcodeGen project specification includes app and WidgetKit extension targets.
-- [x] App Group entitlements and widget snapshot store added.
-- [x] WidgetKit countdown extension source added.
-- [x] Supabase schema/RLS/RPC migration added.
-- [x] GitHub Actions macOS iOS simulator build workflow added.
+- [x] Camera-first AVFoundation Moments UI and local photo review.
+- [x] Editable local display name and avatar.
+- [x] Local profile storage and display-name validation tests.
+- [x] Supabase Swift package declared in XcodeGen project.
+- [x] Local Supabase xcconfig is gitignored; shared config has empty safe defaults.
+- [x] Profile and private avatar Storage migration source added.
+- [x] WidgetKit extension metadata and bundle version configuration fixed in source.
+- [x] Core Location delegate conformance annotated with @preconcurrency.
+- [x] CI changed to one pull-request validation lane with manual dispatch; duplicate push/PR runs removed.
 
-## Not yet verified / blocked
-- [ ] XcodeGen + xcodebuild CI result: workflow created, run result not yet checked.
-- [ ] Supabase migration execution and database integration tests: no Supabase project target connected.
-- [ ] Supabase Auth / Realtime client integration: project URL and public anon key not available.
-- [ ] Two-device realtime verification.
-- [ ] Widget signing, App Group provisioning, and device verification.
+## Live blockers
+- [ ] Supabase organization exists but project list is empty. No backend target is available yet.
+- [ ] Supabase project creation requires the owner to choose/confirm the organization and accept any quoted cost.
+- [ ] Supabase migrations have not been applied to a database.
+- [ ] Auth, pairing, profile sync, moments upload, and Realtime delivery are not yet connected to a live backend.
+- [ ] Latest iOS workflow result for the current head has not completed.
+- [ ] Physical-device camera, permission, flash, and two-device sync tests have not been performed.
 
-## Important implementation truth
-The selected date in the current screen is only an in-memory local draft. It is not shared or persisted. The widget remains empty until the app writes a backend-confirmed date to the App Group.
+## Important behavior truth
+- Local profile editing currently persists only on the current device.
+- Moment capture/review is camera-first, but send remains local-only.
+- Reunion date remains a local draft and is not yet synchronized.
+- The new profile migration is source-only until a Supabase project is provisioned and schema checks pass.
 
 ## Next action
-Read the GitHub Actions run result for the latest main commit; fix any native build failures before adding Supabase client integration.
+Wait for the current PR CI run to complete, then create or configure the Supabase project after owner organization/cost confirmation.
