@@ -15,7 +15,7 @@ create table if not exists public.profiles (
   constraint profiles_avatar_key_owned check (
     avatar_storage_key is null
     or avatar_storage_key ~ (
-      '^' || user_id::text || '/avatar\.(jpg|jpeg|png|webp)$'
+      '^' || user_id::text || '/avatar(-[0-9a-f-]{36})?\.(jpg|jpeg|png|webp)$'
     )
   )
 );
@@ -128,7 +128,7 @@ create policy profile_avatars_insert_self
     and (storage.foldername(name))[1] = auth.uid()::text
     and coalesce(array_length(storage.foldername(name), 1), 0) = 1
     and name ~ (
-      '^' || auth.uid()::text || '/avatar\.(jpg|jpeg|png|webp)$'
+      '^' || auth.uid()::text || '/avatar(-[0-9a-f-]{36})?\.(jpg|jpeg|png|webp)$'
     )
   );
 
@@ -146,7 +146,7 @@ create policy profile_avatars_update_self
     and (storage.foldername(name))[1] = auth.uid()::text
     and coalesce(array_length(storage.foldername(name), 1), 0) = 1
     and name ~ (
-      '^' || auth.uid()::text || '/avatar\.(jpg|jpeg|png|webp)$'
+      '^' || auth.uid()::text || '/avatar(-[0-9a-f-]{36})?\.(jpg|jpeg|png|webp)$'
     )
   );
 
