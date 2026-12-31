@@ -1,8 +1,10 @@
+import AuthenticationServices
 import Combine
 import Foundation
+import UIKit
 
 @MainActor
-final class CloudflareBackend: ObservableObject {
+final class CloudflareBackend: ObservableObject, ASWebAuthenticationPresentationContextProviding {
     enum State: Equatable {
         case localOnly
         case loading
@@ -16,6 +18,7 @@ final class CloudflareBackend: ObservableObject {
     @Published private(set) var isConfigured: Bool
     private var restoreTask: Task<Void, Never>?
     private var pendingPasswordResetToken: String?
+    private var webAuthenticationSession: ASWebAuthenticationSession?
 
     init(bundle: Bundle = .main) {
         guard let configuration = CloudflareConfiguration.load(from: bundle) else {
@@ -110,7 +113,57 @@ final class CloudflareBackend: ObservableObject {
     }
 
     func signInWithGoogle() async throws {
-        throw BackendError.googleSignInNotConfigured
+        guard let client else { throw BackendError.notConfigured }
+        let expectedState = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let authorizationURL = try await client.absoluteURL(
+            path: "/v1/auth/google/start",
+            queryItems: [URLQueryItem(name: "state", value: expectedState)]
+        )
+        let callbackURL: URL = try await withCheckedThrowingContinuation { continuation in
+            let session = ASWebAuthenticationSession(
+                url: authorizationURL,
+                callbackURLScheme: "minhsegapnhau"
+            ) { url, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if let url {
+                    continuation.resume(returning: url)
+                } else {
+                    continuation.resume(throwing: BackendError.invalidIdentityToken)
+                }
+            }
+            session.presentationContextProvider = self
+            session.prefersEphemeralWebBrowserSession = true
+            webAuthenticationSession = session
+            if !session.start() {
+                webAuthenticationSession = nil
+                continuation.resume(throwing: BackendError.googleSignInNotConfigured)
+            }
+        }
+        webAuthenticationSession = nil
+
+        let components = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)
+        let values = Dictionary(uniqueKeysWithValues: (components?.queryItems ?? []).compactMap { item in
+            item.value.map { (item.name, $0) }
+        })
+        guard values["state"] == expectedState else { throw BackendError.invalidIdentityToken }
+        if let error = values["error"] { throw CloudflareAPIError(statusCode: 401, code: error) }
+        guard let code = values["code"] else { throw BackendError.invalidIdentityToken }
+
+        let session: CloudflareAuthSession = try await client.post(
+            "/v1/auth/google/exchange",
+            body: GoogleCodeExchangeRequest(code: code, state: expectedState)
+        )
+        await client.setSession(session)
+        state = .signedIn(session.user.id)
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow) ?? ASPresentationAnchor()
     }
 
     func handleAuthCallback(_ url: URL) {
@@ -167,6 +220,7 @@ private struct EmailPasswordRequest: Encodable {
 private struct PasswordResetRequest: Encodable { let email: String }
 private struct PasswordUpdateRequest: Encodable { let password: String }
 private struct CompletePasswordResetRequest: Encodable { let token: String; let password: String }
+private struct GoogleCodeExchangeRequest: Encodable { let code: String; let state: String }
 private struct AppleIdentityRequest: Encodable {
     let identityToken: String
     let nonce: String
