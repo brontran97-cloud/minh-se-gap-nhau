@@ -83,12 +83,12 @@ struct PairingView: View {
             isPresented: $isUnlinkConfirmationPresented,
             titleVisibility: .visible
         ) {
-            Button("Huỷ liên kết", role: .destructive) {
+            Button("Xác nhận hủy và xóa dữ liệu chung", role: .destructive) {
                 Task { await endRelationship() }
             }
             Button("Giữ nguyên", role: .cancel) {}
         } message: {
-            Text("Cả hai tài khoản sẽ rời khỏi không gian chung. Sau đó mỗi người mới có thể ghép đôi với người khác.")
+            Text("Thao tác này sẽ xóa vĩnh viễn toàn bộ Moments và ảnh chung, ngày gặp lại cùng lịch sử, ngày bắt đầu yêu và lịch sử quan hệ, cũng như lời mời đang chờ. Cả hai tài khoản và hồ sơ cá nhân vẫn được giữ lại. Sau khi hủy, hai bạn có thể ghép đôi với người khác. Không thể hoàn tác.")
         }
     }
 
@@ -354,6 +354,24 @@ struct PairingView: View {
                 ? "Liên kết đã được huỷ và dữ liệu chung đã được xóa."
                 : "Liên kết đã bị vô hiệu hóa. Một số ảnh chưa xóa được; hệ thống sẽ thử lại. Bạn có thể yêu cầu thử lại bên dưới."
         } catch {
+            // The database transaction may have committed even if the client
+            // lost the RPC response. Reconcile with canonical membership state
+            // and discover queued cleanup jobs before showing an error.
+            do {
+                membership = try await repository.currentMembership()
+                if membership == nil {
+                    invitation = nil
+                    let cleanupCompleted = await repository.processPendingCleanup()
+                    cleanupNeedsRetry = !cleanupCompleted
+                    errorMessage = nil
+                    statusMessage = cleanupCompleted
+                        ? "Liên kết đã được hủy và dữ liệu chung đã được xóa."
+                        : "Liên kết đã được hủy. Dữ liệu ảnh còn lại đang chờ xóa; bạn có thể thử lại."
+                    return
+                }
+            } catch {
+                // Keep the original mutation error when canonical state cannot be read.
+            }
             errorMessage = error.localizedDescription
         }
     }
