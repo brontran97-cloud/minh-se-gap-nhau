@@ -1,7 +1,7 @@
 import SwiftUI
 import WidgetKit
 
-private struct ReunionEntry: TimelineEntry {
+struct ReunionEntry: TimelineEntry {
     let date: Date
     let reunionDate: Date?
 }
