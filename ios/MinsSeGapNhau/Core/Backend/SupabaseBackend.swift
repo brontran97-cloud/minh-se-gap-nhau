@@ -59,48 +59,76 @@ final class SupabaseBackend: ObservableObject {
         }
     }
 
-    func sendEmailCode(to email: String) async throws {
-        guard let client else {
-            throw BackendError.notConfigured
-        }
+    var currentUserID: UUID? {
+        guard case let .signedIn(userID) = state else { return nil }
+        return userID
+    }
 
+    func signInWithPassword(email: String, password: String) async throws {
+        guard let client else { throw BackendError.notConfigured }
         guard let normalizedEmail = BackendInputValidator.normalizedEmail(email) else {
             throw BackendError.invalidEmail
         }
+        guard BackendInputValidator.isValidPassword(password) else {
+            throw BackendError.invalidPassword
+        }
+        _ = try await client.auth.signIn(email: normalizedEmail, password: password)
+    }
 
-        try await client.auth.signInWithOTP(
-            email: normalizedEmail,
-            shouldCreateUser: true
+    func createAccount(email: String, password: String) async throws {
+        guard let client else { throw BackendError.notConfigured }
+        guard let normalizedEmail = BackendInputValidator.normalizedEmail(email) else {
+            throw BackendError.invalidEmail
+        }
+        guard BackendInputValidator.isValidPassword(password) else {
+            throw BackendError.invalidPassword
+        }
+        _ = try await client.auth.signUp(email: normalizedEmail, password: password)
+    }
+
+    func sendPasswordReset(to email: String) async throws {
+        guard let client else { throw BackendError.notConfigured }
+        guard let normalizedEmail = BackendInputValidator.normalizedEmail(email) else {
+            throw BackendError.invalidEmail
+        }
+        try await client.auth.resetPasswordForEmail(
+            normalizedEmail,
+            redirectTo: Self.authCallbackURL
         )
     }
 
-    func verifyEmailCode(email: String, code: String) async throws {
-        guard let client else {
-            throw BackendError.notConfigured
+    func signInWithApple(idToken: String, nonce: String) async throws {
+        guard let client else { throw BackendError.notConfigured }
+        guard !idToken.isEmpty, !nonce.isEmpty else {
+            throw BackendError.invalidIdentityToken
         }
-
-        guard
-            let normalizedEmail = BackendInputValidator.normalizedEmail(email),
-            BackendInputValidator.isValidEmailCode(code)
-        else {
-            throw BackendError.invalidVerificationCode
-        }
-
-        let normalizedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        _ = try await client.auth.verifyOTP(
-            email: normalizedEmail,
-            token: normalizedCode,
-            type: .email
+        _ = try await client.auth.signInWithIdToken(
+            credentials: OpenIDConnectCredentials(
+                provider: .apple,
+                idToken: idToken,
+                nonce: nonce
+            )
         )
+    }
+
+    func signInWithGoogle() async throws {
+        guard let client else { throw BackendError.notConfigured }
+        _ = try await client.auth.signInWithOAuth(
+            provider: .google,
+            redirectTo: Self.authCallbackURL
+        )
+    }
+
+    func handleAuthCallback(_ url: URL) {
+        client?.auth.handle(url)
     }
 
     func signOut() async throws {
-        guard let client else {
-            throw BackendError.notConfigured
-        }
+        guard let client else { throw BackendError.notConfigured }
         try await client.auth.signOut()
     }
+
+    static let authCallbackURL = URL(string: "minhsegapnhau://auth-callback")!
 }
 
 enum BackendInputValidator {
@@ -121,10 +149,13 @@ enum BackendInputValidator {
         return email
     }
 
+    static func isValidPassword(_ value: String) -> Bool {
+        value.count >= 8 && value.count <= 128
+    }
+
     static func isValidEmailCode(_ value: String) -> Bool {
         let code = value.trimmingCharacters(in: .whitespacesAndNewlines)
         let digits = code.unicodeScalars
-
         return digits.count == 6 && digits.allSatisfy { (48...57).contains($0.value) }
     }
 }
@@ -132,6 +163,8 @@ enum BackendInputValidator {
 enum BackendError: LocalizedError {
     case notConfigured
     case invalidEmail
+    case invalidPassword
+    case invalidIdentityToken
     case invalidVerificationCode
 
     var errorDescription: String? {
@@ -139,7 +172,11 @@ enum BackendError: LocalizedError {
         case .notConfigured:
             return "Supabase has not been configured for this build."
         case .invalidEmail:
-            return "Please enter a valid email address."
+            return "Vui lòng nhập địa chỉ email hợp lệ."
+        case .invalidPassword:
+            return "Mật khẩu cần có từ 8 đến 128 ký tự."
+        case .invalidIdentityToken:
+            return "Apple không trả về thông tin xác thực hợp lệ. Vui lòng thử lại."
         case .invalidVerificationCode:
             return "Please enter the verification code from your email."
         }
