@@ -1,6 +1,6 @@
 {
   "project_id": "MSGN-IOS",
-  "run_id": "MSGN-20261231-05",
+  "run_id": "MSGN-20261231-06",
   "tasks": [
     {
       "task_id": "MSGN-006",
@@ -159,23 +159,28 @@
     {
       "task_id": "MSGN-013",
       "title": "Implement atomic unlink and retryable private Moments Storage cleanup",
-      "status": "DONE",
+      "status": "VERIFYING",
       "depends_on": [
         "MSGN-010"
       ],
       "writes": [
-        "backend/migrations/202612310006_atomic_unlink_cleanup.sql",
-        "backend/functions/process-couple-cleanup/index.ts",
+        "backend/supabase/migrations/20261231000600_atomic_unlink_cleanup.sql",
+        "backend/supabase/functions/process-couple-cleanup/index.ts",
+        "backend/supabase/config.toml",
         "ios/MinsSeGapNhau/Services/SupabasePairingRepository.swift",
         "ios/MinsSeGapNhau/Features/Couple/PairingView.swift",
-        "docs/UNLINK_CLEANUP.md"
+        "docs/UNLINK_CLEANUP.md",
+        ".github/workflows/ios-build.yml"
       ],
       "acceptance_criteria": [
-        "Unlink transaction revokes access and deletes all shared database records",
-        "Cleanup queue captures published and unpublished couple-scoped media",
-        "Service-role worker removes media in bounded batches and records retryable failures",
-        "iOS client invokes worker and exposes a retry action",
-        "Personal accounts, profiles and avatars remain"
+        "Unlink transaction locks the couple row, rechecks active membership and enqueues cleanup before deleting shared rows",
+        "All shared Moments, reunion, relationship and invitation data is deleted and the couple row is removed",
+        "Couple-scoped Storage uploads serialize against unlink so no new object can appear after object enumeration",
+        "Only the requesting account or a trusted secret-key scheduler can claim cleanup jobs",
+        "Storage retry lists existing objects before removal and handles partial deletion safely",
+        "Cleanup job IDs survive app restarts and are reconciled after a lost unlink RPC response",
+        "Completed cleanup receipts clear couple IDs and Storage paths",
+        "Confirmation UI explicitly warns about irreversible deletion and preserves personal accounts/profiles"
       ]
     },
     {
@@ -191,14 +196,39 @@
         "Supabase Storage",
         "Supabase Edge Functions"
       ],
-      "blocker": "No owner-approved Supabase project is configured; migrations and Edge Function cannot be applied or exercised against a live backend.",
+      "blocker": "The connected Supabase account currently returns no projects. Hosted migration, function deployment and two-account acceptance tests require an owner-approved project.",
       "acceptance_criteria": [
-        "Apply migrations 001–006 in order",
+        "Apply migrations 001–006 to an owner-approved hosted project",
+        "Deploy Edge Function and configure Vault-backed scheduled processing",
         "Verify both former members lose shared database and Storage access",
-        "Verify shared database rows are removed and personal profiles remain",
-        "Inject Storage failure and confirm retry succeeds",
-        "Verify orphan uploads are removed",
-        "Run concurrent unlink and shared-write race tests"
+        "Verify shared database rows and couple-scoped images are removed while personal profiles remain",
+        "Inject Storage failure after a partial batch and verify a later retry completes",
+        "Verify uploaded media cannot race past an unlink transaction",
+        "Run concurrent unlink and re-pair tests"
+      ]
+    },
+    {
+      "task_id": "MSGN-015",
+      "title": "Validate Supabase migrations and cleanup Edge Function in disposable CI environment",
+      "status": "VERIFYING",
+      "depends_on": [
+        "MSGN-013"
+      ],
+      "writes": [
+        ".github/workflows/ios-build.yml",
+        "backend/supabase/migrations/",
+        "backend/supabase/functions/process-couple-cleanup/index.ts"
+      ],
+      "acceptance_criteria": [
+        "Deno type-checks the cleanup Edge Function",
+        "Supabase CLI starts a disposable local stack",
+        "All six migrations apply through a clean database reset",
+        "CI does not link to or mutate any hosted Supabase project"
+      ],
+      "evidence_required": [
+        "Latest GitHub Actions backend-verify job",
+        "Deno check log",
+        "Supabase db reset log"
       ]
     }
   ]
