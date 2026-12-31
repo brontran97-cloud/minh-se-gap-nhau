@@ -30,6 +30,12 @@ targets:
       - target: MinsSeGapNhauWidgets
       - package: Supabase
         product: Supabase
+    info:
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: vn.brontran.minhsegapnhau
+            CFBundleURLSchemes:
+              - minhsegapnhau
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: vn.brontran.minhsegapnhau
