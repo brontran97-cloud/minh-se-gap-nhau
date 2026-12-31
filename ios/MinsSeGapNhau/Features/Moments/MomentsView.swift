@@ -13,6 +13,8 @@ private struct LocalMoment: Identifiable {
 struct MomentsView: View {
     @StateObject private var camera = LiveCameraModel()
     @StateObject private var placeProvider = OneShotLocationProvider()
+    @AppStorage(LocalProfileStorage.displayNameKey) private var profileDisplayName = ""
+    @State private var profileAvatarImage: UIImage?
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var capturedImage: UIImage?
     @State private var caption = ""
@@ -36,6 +38,7 @@ struct MomentsView: View {
                 feedSheet
             }
             .onAppear {
+                profileAvatarImage = LocalProfileStorage.loadAvatar()
                 camera.start()
             }
             .onDisappear {
@@ -73,6 +76,10 @@ struct MomentsView: View {
             }
         }
         .tint(.white)
+    }
+
+    private var currentProfileName: String {
+        LocalProfileStorage.normalizedDisplayName(profileDisplayName) ?? "Bạn"
     }
 
     private var liveCamera: some View {
@@ -395,14 +402,14 @@ struct MomentsView: View {
     private func momentCard(_ moment: LocalMoment) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
-                Text("B")
-                    .font(AppTypography.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 32, height: 32)
-                    .background(AppTheme.burgundy, in: Circle())
+                ProfileAvatarView(
+                    image: profileAvatarImage,
+                    displayName: currentProfileName,
+                    size: 32
+                )
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Bạn")
+                    Text(currentProfileName)
                         .font(AppTypography.caption.weight(.semibold))
                         .foregroundStyle(AppTheme.charcoal)
                     Text(moment.createdAt.formatted(date: .abbreviated, time: .shortened))
