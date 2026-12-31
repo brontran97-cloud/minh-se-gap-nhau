@@ -4,7 +4,7 @@
 
 create table if not exists public.couple_cleanup_jobs (
   id uuid primary key default gen_random_uuid(),
-  couple_id uuid not null,
+  couple_id uuid,
   requested_by uuid not null,
   status text not null default 'pending'
     check (status in ('pending', 'processing', 'completed')),
