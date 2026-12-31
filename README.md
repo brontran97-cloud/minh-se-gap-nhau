@@ -32,7 +32,7 @@ Out of scope for MVP: chat, public social feed, public profiles, multi-album pho
 - Each partner has an independent Apple, Google or email/password account.
 - Editable name and avatar are stored per authenticated user.
 - The first partner shares a one-time app link; the second partner opens it, signs in and confirms pairing.
-- Each active private space is limited to exactly two accounts. Either member can explicitly unlink; both accounts become eligible to pair again only after the server confirms the unlink.
+- Each active private space is limited to exactly two accounts. Either member can explicitly unlink; this permanently deletes all shared Moments, reunion and relationship data while retaining both authentication accounts, personal profiles and profile avatars. A retryable worker removes private images. See [unlink cleanup](docs/UNLINK_CLEANUP.md).
 - Invite links use the `minhsegapnhau://pair` URL scheme and require the app to be installed. HTTPS universal links need a verified domain and are not configured yet.
 
 ## Privacy and safety
