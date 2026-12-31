@@ -4,61 +4,152 @@
   "tasks": [
     {
       "task_id": "MSGN-006",
-      "title": "Verify the latest iOS source with XcodeGen, build and XCTest",
+      "title": "Verify authentication, invitation-link and profile-isolation source with XcodeGen, build and XCTest",
       "status": "VERIFYING",
       "depends_on": [],
-      "writes": [".github/workflows/ios-build.yml", "ios/project.yml", "ios/MinsSeGapNhau/Core/", "ios/MinsSeGapNhau/Services/", "ios/MinsSeGapNhauTests/"],
-      "acceptance_criteria": ["XcodeGen succeeds", "Widget metadata checks pass", "App and widget build for iOS Simulator", "All XCTest cases pass", "No new compiler errors or warnings in changed source"],
-      "evidence_required": ["Latest PR workflow run", "Build log", "XCTest log"]
+      "writes": [
+        "ios/MinsSeGapNhau/Core/Backend/",
+        "ios/MinsSeGapNhau/Features/Authentication/",
+        "ios/MinsSeGapNhau/App/",
+        "ios/MinsSeGapNhau/Features/Couple/",
+        "ios/MinsSeGapNhau/Features/Profile/",
+        "ios/MinsSeGapNhauTests/",
+        "ios/project.yml"
+      ],
+      "acceptance_criteria": [
+        "XcodeGen succeeds",
+        "Widget metadata checks pass",
+        "App and widget build for iOS Simulator",
+        "All XCTest cases pass",
+        "No new compiler errors or warnings in changed source",
+        "Native Apple and Google auth APIs compile against Supabase Swift 2.56.0",
+        "Email/password sign-in, registration and reset flows compile",
+        "Pair invite URL routes through signed-out state and resumes after authentication",
+        "Account-specific profile cache compiles and remains isolated",
+        "Pairing migration passes SQL review"
+      ],
+      "evidence_required": [
+        "Latest PR workflow run",
+        "Build log",
+        "XCTest log"
+      ]
     },
     {
       "task_id": "MSGN-007",
-      "title": "Implement invitation token generation and pairing repository source",
-      "status": "BACKLOG",
-      "depends_on": ["MSGN-006"],
-      "writes": ["ios/MinsSeGapNhau/Core/Backend/", "ios/MinsSeGapNhauTests/"],
-      "acceptance_criteria": ["High-entropy single-use token generation", "SHA-256 hash only is sent to the RPC", "Expiry and malformed token checks", "Unit tests cover generation and validation", "No live backend mutation"]
+      "title": "Implement invitation token codec and shareable pairing link repository",
+      "status": "DONE",
+      "depends_on": [
+        "MSGN-006"
+      ],
+      "writes": [
+        "ios/MinsSeGapNhau/Core/Backend/",
+        "ios/MinsSeGapNhauTests/"
+      ],
+      "acceptance_criteria": [
+        "High-entropy single-use token generation",
+        "SHA-256 hash only is sent to the RPC",
+        "Expiry and malformed token checks",
+        "Unit tests cover generation and validation",
+        "No live backend mutation",
+        "Deep-link token format validation is covered by tests"
+      ]
     },
     {
       "task_id": "MSGN-008",
-      "title": "Wire local profile editor to optional remote profile repository",
-      "status": "BACKLOG",
-      "depends_on": ["MSGN-006"],
-      "writes": ["ios/MinsSeGapNhau/App/AppTabView.swift", "ios/MinsSeGapNhau/Services/SupabaseProfileRepository.swift", "ios/MinsSeGapNhauTests/"],
-      "acceptance_criteria": ["Local-only mode remains fully usable", "Remote fetch and save are conditional on authenticated session", "Upload failure preserves previous avatar", "Profile state reconciles without losing local draft"]
+      "title": "Scope profile editor cache by authenticated account and preserve remote profile repository",
+      "status": "DONE",
+      "depends_on": [
+        "MSGN-006"
+      ],
+      "writes": [
+        "ios/MinsSeGapNhau/App/AppTabView.swift",
+        "ios/MinsSeGapNhau/Services/SupabaseProfileRepository.swift",
+        "ios/MinsSeGapNhauTests/"
+      ],
+      "acceptance_criteria": [
+        "Local-only mode remains fully usable",
+        "Remote fetch and save are conditional on authenticated session",
+        "Upload failure preserves previous avatar",
+        "Profile state reconciles without losing local draft",
+        "Local display name and avatar files are isolated by user ID"
+      ]
     },
     {
       "task_id": "MSGN-009",
       "title": "Provision Supabase and apply reviewed migrations",
       "status": "BLOCKED",
-      "depends_on": ["MSGN-006", "MSGN-007", "MSGN-008"],
-      "writes": ["Supabase project resources", "Supabase schema"],
+      "depends_on": [
+        "MSGN-006",
+        "MSGN-007",
+        "MSGN-008"
+      ],
+      "writes": [
+        "Supabase project resources",
+        "Supabase schema"
+      ],
       "blocker": "User declined Supabase project creation for now.",
-      "acceptance_criteria": ["Owner-approved project is ACTIVE_HEALTHY", "Migrations apply in order", "RLS and Storage policies are verified"]
+      "acceptance_criteria": [
+        "Owner-approved project is ACTIVE_HEALTHY",
+        "Migrations apply in order",
+        "RLS and Storage policies are verified"
+      ]
     },
     {
       "task_id": "MSGN-010",
-      "title": "Implement two-person pairing UI and invitation lifecycle",
-      "status": "BACKLOG",
-      "depends_on": ["MSGN-007", "MSGN-009"],
-      "writes": ["ios/MinsSeGapNhau/Features/Authentication/", "ios/MinsSeGapNhau/Features/Couple/"],
-      "acceptance_criteria": ["Create and redeem invitation", "Single-use and expiry enforced server-side", "Couple member cap enforced", "Auth state restoration verified"]
+      "title": "Implement two-person pairing UI, deep-link invitation lifecycle and unlink source",
+      "status": "PARTIAL",
+      "depends_on": [
+        "MSGN-007",
+        "MSGN-009"
+      ],
+      "writes": [
+        "ios/MinsSeGapNhau/Features/Authentication/",
+        "ios/MinsSeGapNhau/Features/Couple/"
+      ],
+      "acceptance_criteria": [
+        "Create and redeem invitation",
+        "Single-use and expiry enforced server-side",
+        "Couple member cap enforced",
+        "Auth state restoration verified",
+        "Pending invitation is retained while the invitee signs in",
+        "Explicit unlink deactivates both members and invalidates outstanding invitations",
+        "Server migration remains unapplied until owner-approved Supabase provisioning"
+      ]
     },
     {
       "task_id": "MSGN-011",
       "title": "Synchronize profiles, relationship state and camera-first moments",
       "status": "BACKLOG",
-      "depends_on": ["MSGN-008", "MSGN-009", "MSGN-010"],
-      "writes": ["ios/MinsSeGapNhau/Services/", "ios/MinsSeGapNhau/Features/Moments/", "ios/MinsSeGapNhau/Features/Relationship/"],
-      "acceptance_criteria": ["Private avatar and moment media upload", "Realtime updates reach partner", "Retries are idempotent", "Camera-first experience is unchanged"]
+      "depends_on": [
+        "MSGN-008",
+        "MSGN-009",
+        "MSGN-010"
+      ],
+      "writes": [
+        "ios/MinsSeGapNhau/Services/",
+        "ios/MinsSeGapNhau/Features/Moments/",
+        "ios/MinsSeGapNhau/Features/Relationship/"
+      ],
+      "acceptance_criteria": [
+        "Private avatar and moment media upload",
+        "Realtime updates reach partner",
+        "Retries are idempotent",
+        "Camera-first experience is unchanged"
+      ]
     },
     {
       "task_id": "MSGN-012",
       "title": "Physical-device and two-user acceptance testing",
       "status": "BACKLOG",
-      "depends_on": ["MSGN-006", "MSGN-011"],
+      "depends_on": [
+        "MSGN-006",
+        "MSGN-011"
+      ],
       "writes": [],
-      "acceptance_criteria": ["Camera, flash, picker and safe areas verified on iPhone", "Two-device authentication, pairing, profile and moment delivery verified"]
+      "acceptance_criteria": [
+        "Camera, flash, picker and safe areas verified on iPhone",
+        "Two-device authentication, pairing, profile and moment delivery verified"
+      ]
     }
   ]
 }
