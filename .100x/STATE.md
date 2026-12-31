@@ -24,7 +24,7 @@ A native iOS app for two partners with reunion countdown, relationship milestone
 
 ## Implemented source in this update
 - [x] Romantic long-distance welcome screen with native Apple, Google and email entry points.
-- [x] Email/password sign-in, account registration, password reset and password validation.
+- [x] Email/password sign-in, account registration, password reset request, password-recovery completion screen and password validation.
 - [x] Native Sign in with Apple using an ID token and SHA-256 nonce.
 - [x] Google OAuth via Supabase Swift SDK and app callback URL.
 - [x] App URL router for pending one-time pairing links; pending link survives sign-in.
@@ -38,7 +38,7 @@ A native iOS app for two partners with reunion countdown, relationship milestone
 - [x] Camera-first Moments source remains unchanged.
 
 ## Verification
-- [ ] GitHub Actions XcodeGen/build/XCTest run for the latest PR head must complete.
+- [ ] GitHub Actions XcodeGen/build/XCTest run for the latest PR head must complete; the GitHub connector currently reports no workflow run for the latest connector-created commits.
 - [ ] Apple Sign In requires Apple Developer capability and Supabase Apple provider configuration.
 - [ ] Google OAuth requires Supabase provider configuration and redirect allow-list entry.
 - [ ] Email confirmation and password reset require a configured Supabase Auth project and callback allow-list.
