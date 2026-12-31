@@ -1,47 +1,70 @@
 {
   "project_id": "MSGN-IOS",
-  "run_id": "MSGN-20261231-01",
+  "run_id": "MSGN-20261231-02",
   "tasks": [
     {
-      "task_id": "MSGN-001",
-      "title": "Verify repository and establish project documentation",
-      "status": "DONE",
+      "task_id": "MSGN-006",
+      "title": "Stabilize iOS CI and verify the current feature branch",
+      "status": "VERIFYING",
       "depends_on": [],
-      "writes": ["README.md", ".gitignore", "docs/PRODUCT_BRIEF.md", "docs/ARCHITECTURE.md", "docs/MVP_ACCEPTANCE.md", "docs/DECISIONS.md", ".100x/STATE.md", ".100x/TASKS.json"],
-      "evidence": "GitHub repository metadata and committed documentation files"
+      "writes": [".github/workflows/ios-build.yml", "ios/project.yml", "ios/MinsSeGapNhau/Features/Moments/OneShotLocationProvider.swift"],
+      "acceptance_criteria": [
+        "XcodeGen generates the project successfully.",
+        "WidgetKit extension metadata validation passes.",
+        "App and widget build for iOS Simulator.",
+        "All XCTest cases pass.",
+        "No Swift concurrency warning remains in the changed Core Location delegate."
+      ],
+      "evidence_required": ["Latest PR workflow run", "Build and XCTest logs"]
     },
     {
-      "task_id": "MSGN-002",
-      "title": "Create minimal SwiftUI app core slice",
-      "status": "VERIFYING",
-      "depends_on": ["MSGN-001"],
-      "writes": ["ios/project.yml", "ios/MinsSeGapNhau/App/MinsSeGapNhauApp.swift", "ios/MinsSeGapNhau/Shared/AppTheme.swift", "ios/MinsSeGapNhau/Features/Countdown/CountdownView.swift"],
-      "acceptance": "SwiftUI source and XcodeGen specification exist; GitHub Actions must pass an iOS Simulator build."
-    },
-    {
-      "task_id": "MSGN-003",
-      "title": "Create Supabase schema and RLS baseline",
+      "task_id": "MSGN-007",
+      "title": "Provision a Supabase project",
       "status": "BLOCKED",
-      "depends_on": ["MSGN-001"],
-      "writes": ["backend/migrations/202612310001_initial_mvp.sql"],
-      "acceptance": "Migration applies to the selected Supabase project and pairing/RLS/atomic-history tests pass.",
-      "blocker": "No Supabase project target or credentials are connected."
+      "depends_on": ["MSGN-006"],
+      "writes": ["Supabase project resources"],
+      "blocker": "The connected Supabase account has one organization but no projects. Owner must select the organization and accept any quoted project cost.",
+      "acceptance_criteria": ["Project status is ACTIVE_HEALTHY", "Project URL and publishable key are available"]
     },
     {
-      "task_id": "MSGN-004",
-      "title": "Implement WidgetKit countdown foundation",
-      "status": "VERIFYING",
-      "depends_on": ["MSGN-002"],
-      "writes": ["ios/MinsSeGapNhauWidgets/", "ios/MinsSeGapNhau/Services/WidgetSnapshotStore.swift"],
-      "acceptance": "Widget extension compiles; App Group snapshot is written only after server confirmation; device verification remains required."
-    },
-    {
-      "task_id": "MSGN-005",
-      "title": "Connect Supabase Auth, pairing, and Realtime to the app",
+      "task_id": "MSGN-008",
+      "title": "Apply and validate database migrations",
       "status": "BACKLOG",
-      "depends_on": ["MSGN-002", "MSGN-003"],
-      "writes": ["ios/MinsSeGapNhau/Services/", "ios/MinsSeGapNhau/Features/Couple/"],
-      "acceptance": "Two authenticated users pair and observe the same canonical reunion plan."
+      "depends_on": ["MSGN-007"],
+      "writes": ["Supabase schema", "backend/migrations/"],
+      "acceptance_criteria": ["All migrations apply in order", "RLS and storage policies reviewed", "Security and performance issues checked"]
+    },
+    {
+      "task_id": "MSGN-009",
+      "title": "Implement authentication and two-person pairing",
+      "status": "BACKLOG",
+      "depends_on": ["MSGN-008"],
+      "writes": ["ios/MinsSeGapNhau/Services/", "ios/MinsSeGapNhau/Features/Authentication/", "ios/MinsSeGapNhau/Features/Couple/"],
+      "acceptance_criteria": ["Two users authenticate", "Invite token is single-use and expires", "A couple cannot exceed two members", "Auth state restores correctly"]
+    },
+    {
+      "task_id": "MSGN-010",
+      "title": "Synchronize personal profiles and private avatars",
+      "status": "BACKLOG",
+      "depends_on": ["MSGN-009"],
+      "writes": ["ios/MinsSeGapNhau/Features/Profile/", "ios/MinsSeGapNhau/Services/"],
+      "acceptance_criteria": ["Name and avatar persist remotely", "Only self and paired partner can read", "Failed upload or profile update rolls back safely"]
+    },
+    {
+      "task_id": "MSGN-011",
+      "title": "Synchronize moments and relationship state",
+      "status": "BACKLOG",
+      "depends_on": ["MSGN-009", "MSGN-010"],
+      "writes": ["ios/MinsSeGapNhau/Features/Moments/", "ios/MinsSeGapNhau/Services/"],
+      "acceptance_criteria": ["Camera-first flow remains unchanged", "Private image upload precedes metadata publication", "Partner receives Realtime updates", "Retry and delete paths are idempotent"]
+    },
+    {
+      "task_id": "MSGN-012",
+      "title": "Perform physical-device and two-user acceptance testing",
+      "status": "BACKLOG",
+      "depends_on": ["MSGN-006", "MSGN-011"],
+      "writes": [],
+      "acceptance_criteria": ["Camera, flash, photo picker, lifecycle and safe areas verified on iPhone", "Two-device auth, profile and moment sync verified"]
     }
   ]
 }
