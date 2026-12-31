@@ -52,22 +52,31 @@ Out of scope for MVP: chat, public social feed, public profiles, multi-album pho
 
 ```text
 ios/
+  Configuration/
+    Debug.xcconfig
+    Release.xcconfig
+    Shared.xcconfig
+    Supabase.local.xcconfig.example
   MinsSeGapNhau/
     App/
+    Core/
+      Backend/
+      Configuration/
     Features/
+      Authentication/
       Countdown/
-      Couple/
-      Reunion/
-      History/
-      Relationship/
       Moments/
-    Shared/
+      Relationship/
     Services/
+    Shared/
+  MinsSeGapNhauTests/
   MinsSeGapNhauWidgets/
 backend/
   migrations/
 docs/
 .100x/
+.github/
+  workflows/
 ```
 
 ## Status
