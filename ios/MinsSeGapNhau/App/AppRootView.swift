@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct AppRootView: View {
-    @EnvironmentObject private var backend: SupabaseBackend
+    @EnvironmentObject private var backend: CloudflareBackend
     @EnvironmentObject private var linkRouter: AppLinkRouter
 
     var body: some View {
