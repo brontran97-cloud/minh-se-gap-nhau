@@ -80,7 +80,11 @@ ios/
   MinsSeGapNhauTests/
   MinsSeGapNhauWidgets/
 backend/
-  migrations/
+  supabase/
+    config.toml
+    migrations/
+    functions/
+      process-couple-cleanup/
 docs/
 .100x/
 .github/
