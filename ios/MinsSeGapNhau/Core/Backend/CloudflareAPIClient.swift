@@ -127,7 +127,11 @@ actor CloudflareAPIClient {
         for (key, value) in fields {
             let header = key == "caption" ? "X-Moment-Caption" : key == "placeLabel" ? "X-Moment-Place" : key == "locationShared" ? "X-Location-Shared" : nil
             if let header, !(value is NSNull) {
-                request.setValue(String(describing: value), forHTTPHeaderField: header)
+                if let boolean = value as? Bool {
+                    request.setValue(boolean ? "true" : "false", forHTTPHeaderField: header)
+                } else {
+                    request.setValue(String(describing: value), forHTTPHeaderField: header)
+                }
             }
         }
         return try await execute(request, as: type)
@@ -141,7 +145,13 @@ actor CloudflareAPIClient {
 
     func download(path: String) async throws -> Data {
         let request = try makeRequest(path: path, method: "GET", body: nil, authenticated: true)
-        let (data, response) = try await session.data(for: request)
+        var (data, response) = try await session.data(for: request)
+        if (response as? HTTPURLResponse)?.statusCode == 401, refreshToken != nil {
+            _ = try await restoreSession()
+            var retry = request
+            retry.setValue(accessToken.map { "Bearer \($0)" }, forHTTPHeaderField: "Authorization")
+            (data, response) = try await session.data(for: retry)
+        }
         try validate(response: response, data: data)
         return data
     }
