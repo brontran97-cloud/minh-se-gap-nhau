@@ -122,6 +122,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, url: URL
   const user = await requireUser(request, env);
   if (path === "/v1/me" && request.method === "GET") return getProfile(env, user);
   if (path === "/v1/me" && request.method === "PATCH") return saveProfile(request, env, user);
+  if (path === "/v1/me/avatar" && request.method === "POST") return uploadProfileAvatar(request, env, user);
+  if (path === "/v1/me/avatar" && request.method === "DELETE") return deleteProfileAvatar(env, user);
   if (path === "/v1/couples" && request.method === "POST") return createCouple(env, user);
   if (path === "/v1/couples/me" && request.method === "GET") return currentCouple(env, user);
   if (path === "/v1/couples/me" && request.method === "DELETE") return unlinkCouple(env, user);
@@ -325,6 +327,34 @@ async function saveProfile(request: Request, env: Env, user: AuthUser): Promise<
   return getProfile(env, user);
 }
 
+async function uploadProfileAvatar(request: Request, env: Env, user: AuthUser): Promise<Response> {
+  const contentType = request.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() ?? "";
+  if (contentType !== "image/jpeg") return json({ error: "unsupported_image_type" }, 415);
+  const bytes = await readLimitedBody(request, MAX_IMAGE_BYTES);
+  if (!bytes || !isValidImageBytes(new Uint8Array(bytes), contentType)) return json({ error: "invalid_image_content" }, 415);
+  const previous = await env.DB.prepare("SELECT avatar_key FROM profiles WHERE user_id=?").bind(user.id).first<{ avatar_key: string | null }>();
+  const key = "profiles/" + user.id + "/" + crypto.randomUUID() + ".jpg";
+  await env.MEDIA.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { ownerId: user.id } });
+  try {
+    await env.DB.prepare("UPDATE profiles SET avatar_key=?,updated_at=? WHERE user_id=?")
+      .bind(key, new Date().toISOString(), user.id).run();
+  } catch (error) {
+    await env.MEDIA.delete(key);
+    throw error;
+  }
+  if (previous?.avatar_key) await env.MEDIA.delete(previous.avatar_key);
+  return json({ avatar_key: key });
+}
+
+async function deleteProfileAvatar(env: Env, user: AuthUser): Promise<Response> {
+  const profile = await env.DB.prepare("SELECT avatar_key FROM profiles WHERE user_id=?")
+    .bind(user.id).first<{ avatar_key: string | null }>();
+  if (profile?.avatar_key) await env.MEDIA.delete(profile.avatar_key);
+  await env.DB.prepare("UPDATE profiles SET avatar_key=NULL,updated_at=? WHERE user_id=?")
+    .bind(new Date().toISOString(), user.id).run();
+  return json({ deleted: true });
+}
+
 async function createCouple(env: Env, user: AuthUser): Promise<Response> {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
@@ -483,7 +513,7 @@ async function getMoments(env: Env, user: AuthUser): Promise<Response> {
   const membership = await activeMembership(env, user.id);
   if (!membership) return json({ moments: [] });
   const rows = await env.DB.prepare(
-    "SELECT id,author_user_id,storage_key,content_type,caption,place_label,location_shared,created_at FROM moments WHERE couple_id=? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100"
+    "SELECT m.id,m.author_user_id,m.storage_key,m.content_type,m.caption,m.place_label,m.location_shared,m.created_at,p.display_name AS author_name FROM moments m LEFT JOIN profiles p ON p.user_id=m.author_user_id WHERE m.couple_id=? AND m.deleted_at IS NULL ORDER BY m.created_at DESC LIMIT 100"
   ).bind(membership.couple_id).all();
   return json({ moments: (rows.results ?? []).map((row: Record<string, unknown>) => ({ ...row, media_path: "/v1/media/" + encodeURIComponent(String(row.storage_key)) })) });
 }
