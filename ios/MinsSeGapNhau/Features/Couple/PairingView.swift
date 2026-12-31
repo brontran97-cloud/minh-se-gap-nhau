@@ -12,6 +12,7 @@ struct PairingView: View {
     @State private var isUnlinkConfirmationPresented = false
     @State private var errorMessage: String?
     @State private var statusMessage: String?
+    @State private var cleanupNeedsRetry = false
 
     private var repository: SupabasePairingRepository? {
         backend.client.map { SupabasePairingRepository(client: $0) }
@@ -43,6 +44,16 @@ struct PairingView: View {
                         .font(AppTypography.caption)
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if cleanupNeedsRetry {
+                    Button {
+                        Task { await retrySharedDataCleanup() }
+                    } label: {
+                        Label("Thử xóa dữ liệu còn lại", systemImage: "arrow.clockwise")
+                            .font(AppTypography.secondary.weight(.semibold))
+                            .foregroundStyle(AppTheme.burgundy)
+                    }
+                    .disabled(isLoading)
                 }
             }
             .padding(22)
@@ -264,6 +275,9 @@ struct PairingView: View {
         do {
             membership = try await repository.currentMembership()
             if membership?.memberCount != 1 { invitation = nil }
+            if membership == nil {
+                cleanupNeedsRetry = !(await repository.processPendingCleanup())
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -332,12 +346,26 @@ struct PairingView: View {
         statusMessage = nil
         defer { isLoading = false }
         do {
-            try await repository.endCurrentCouple()
+            let cleanupCompleted = try await repository.endCurrentCouple()
             membership = nil
             invitation = nil
-            statusMessage = "Liên kết đã được huỷ. Hai tài khoản hiện có thể ghép đôi lại."
+            cleanupNeedsRetry = !cleanupCompleted
+            statusMessage = cleanupCompleted
+                ? "Liên kết đã được huỷ và dữ liệu chung đã được xóa."
+                : "Liên kết đã bị vô hiệu hóa. Một số ảnh chưa xóa được; hệ thống sẽ thử lại. Bạn có thể yêu cầu thử lại bên dưới."
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    @MainActor
+    private func retrySharedDataCleanup() async {
+        guard let repository else { return }
+        isLoading = true
+        defer { isLoading = false }
+        cleanupNeedsRetry = !(await repository.processPendingCleanup())
+        statusMessage = cleanupNeedsRetry
+            ? "Chưa xóa hết dữ liệu ảnh. Yêu cầu thử lại vẫn được lưu."
+            : "Dữ liệu chung đã được xóa hoàn tất."
     }
 }
