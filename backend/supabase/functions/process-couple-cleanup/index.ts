@@ -12,6 +12,10 @@ interface CleanupJob {
   already_completed: boolean;
 }
 
+interface StorageListItem {
+  name: string;
+}
+
 Deno.serve(
   withSupabase({ auth: ["user", "secret"] }, async (request, context) => {
     if (request.method !== "POST") {
@@ -30,9 +34,8 @@ Deno.serve(
       return jsonResponse({ completed: false, error: "invalid_job_id" }, 400);
     }
 
-    // A user JWT can only claim cleanup jobs created by that same account.
-    // A project secret is reserved for trusted scheduled workers and can
-    // process any pending job.
+    // User JWTs are restricted to jobs created by that account. A project
+    // secret is reserved for trusted scheduled workers processing the queue.
     const requestingUserID = context.authMode === "user"
       ? context.userClaims?.id
       : null;
@@ -56,13 +59,19 @@ Deno.serve(
 
     const job = (jobs as CleanupJob[] | null)?.[0];
     if (!job) {
-      // Do not treat a missing exact job as success. This also detects a
-      // client/server migration mismatch instead of falsely reporting deletion.
+      if (requestedJobID) {
+        return jsonResponse({
+          completed: false,
+          retryable: true,
+          reason: "job_not_claimed",
+        }, 409);
+      }
+
       return jsonResponse({
-        completed: false,
-        retryable: true,
-        reason: "job_not_claimed",
-      }, 409);
+        completed: true,
+        no_pending_jobs: true,
+        removed_object_count: 0,
+      }, 200);
     }
 
     if (job.already_completed) {
@@ -76,10 +85,53 @@ Deno.serve(
       : [];
 
     try {
-      for (let offset = 0; offset < keys.length; offset += 100) {
+      // Storage remove can be retried after a partial failure. List each
+      // owning folder first, so already-removed objects are skipped rather
+      // than turning an otherwise successful retry into a 404.
+      const expectedByFolder = new Map<string, Set<string>>();
+      for (const key of keys) {
+        const parts = key.split("/");
+        if (parts.length !== 3 || parts.some((part) => part.length === 0)) {
+          throw new Error("invalid_storage_key");
+        }
+
+        const folder = parts.slice(0, 2).join("/");
+        const expectedNames = expectedByFolder.get(folder) ?? new Set<string>();
+        expectedNames.add(parts[2]);
+        expectedByFolder.set(folder, expectedNames);
+      }
+
+      const existingKeys: string[] = [];
+      for (const [folder, expectedNames] of expectedByFolder) {
+        let offset = 0;
+
+        while (true) {
+          const { data, error } = await context.supabaseAdmin.storage
+            .from("couple-moments")
+            .list(folder, { limit: 1000, offset });
+
+          if (error) {
+            throw new Error("storage_list_failed");
+          }
+
+          const page = (data ?? []) as StorageListItem[];
+          for (const item of page) {
+            if (expectedNames.has(item.name)) {
+              existingKeys.push(`${folder}/${item.name}`);
+            }
+          }
+
+          if (page.length < 1000) break;
+          offset += page.length;
+        }
+      }
+
+      // Storage supports up to 1000 paths per remove request; use smaller
+      // batches to keep request payloads bounded.
+      for (let offset = 0; offset < existingKeys.length; offset += 100) {
         const { error } = await context.supabaseAdmin.storage
           .from("couple-moments")
-          .remove(keys.slice(offset, offset + 100));
+          .remove(existingKeys.slice(offset, offset + 100));
 
         if (error) {
           throw new Error("storage_remove_failed");
@@ -97,7 +149,7 @@ Deno.serve(
 
       return jsonResponse({
         completed: true,
-        removed_object_count: keys.length,
+        removed_object_count: existingKeys.length,
       }, 200);
     } catch (error) {
       const safeErrorCode = error instanceof Error
