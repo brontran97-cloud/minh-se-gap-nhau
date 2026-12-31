@@ -88,7 +88,7 @@
         "Supabase project resources",
         "Supabase schema"
       ],
-      "blocker": "User declined Supabase project creation for now.",
+      "blocker": "The connected Supabase account currently returns no projects; owner must provision or select an approved project before hosted schema changes.",
       "acceptance_criteria": [
         "Owner-approved project is ACTIVE_HEALTHY",
         "Migrations apply in order",
