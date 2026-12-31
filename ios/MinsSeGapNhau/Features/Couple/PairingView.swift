@@ -3,11 +3,13 @@ import UIKit
 
 struct PairingView: View {
     @EnvironmentObject private var backend: SupabaseBackend
+    @EnvironmentObject private var linkRouter: AppLinkRouter
 
     @State private var membership: CoupleMembership?
     @State private var invitation: PairingInvitation?
     @State private var inviteToken = ""
     @State private var isLoading = false
+    @State private var isUnlinkConfirmationPresented = false
     @State private var errorMessage: String?
     @State private var statusMessage: String?
 
@@ -23,9 +25,7 @@ struct PairingView: View {
                 if backend.client == nil {
                     localOnlyNotice
                 } else if isLoading && membership == nil {
-                    ProgressView()
-                        .tint(AppTheme.burgundy)
-                        .padding(.vertical, 24)
+                    ProgressView().tint(AppTheme.burgundy).padding(.vertical, 24)
                 } else if let membership {
                     membershipContent(membership)
                 } else {
@@ -38,7 +38,6 @@ struct PairingView: View {
                         .foregroundStyle(AppTheme.burgundy)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-
                 if let errorMessage {
                     Text(errorMessage)
                         .font(AppTypography.caption)
@@ -58,15 +57,27 @@ struct PairingView: View {
                 Button {
                     Task { await refreshMembership() }
                 } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .foregroundStyle(AppTheme.burgundy)
+                    Image(systemName: "arrow.clockwise").foregroundStyle(AppTheme.burgundy)
                 }
                 .disabled(isLoading || backend.client == nil)
                 .accessibilityLabel("Làm mới trạng thái ghép đôi")
             }
         }
         .task {
+            inviteToken = linkRouter.pendingInvitationToken ?? inviteToken
             await refreshMembership()
+        }
+        .confirmationDialog(
+            "Huỷ liên kết với người thương?",
+            isPresented: $isUnlinkConfirmationPresented,
+            titleVisibility: .visible
+        ) {
+            Button("Huỷ liên kết", role: .destructive) {
+                Task { await endRelationship() }
+            }
+            Button("Giữ nguyên", role: .cancel) {}
+        } message: {
+            Text("Cả hai tài khoản sẽ rời khỏi không gian chung. Sau đó mỗi người mới có thể ghép đôi với người khác.")
         }
     }
 
@@ -75,12 +86,10 @@ struct PairingView: View {
             Image(systemName: "person.2.circle")
                 .font(.system(size: 42, weight: .ultraLight))
                 .foregroundStyle(AppTheme.dustyRose)
-
             Text("Không gian riêng của chúng mình")
                 .font(AppTypography.sectionTitle)
                 .foregroundStyle(AppTheme.charcoal)
-
-            Text("Chỉ hai tài khoản được ghép đôi mới có thể xem dữ liệu chung.")
+            Text("Một không gian chỉ có hai tài khoản. Không ai khác có thể tham gia khi hai bạn đang kết nối.")
                 .font(AppTypography.secondary)
                 .foregroundStyle(AppTheme.muted)
                 .multilineTextAlignment(.center)
@@ -93,12 +102,10 @@ struct PairingView: View {
             Image(systemName: "icloud.slash")
                 .font(.system(size: 30, weight: .light))
                 .foregroundStyle(AppTheme.muted)
-
             Text("Chưa kết nối máy chủ")
                 .font(AppTypography.cardTitle)
                 .foregroundStyle(AppTheme.charcoal)
-
-            Text("Ứng dụng vẫn hoạt động trên iPhone này. Ghép đôi và đồng bộ giữa hai người sẽ khả dụng sau khi cấu hình Supabase.")
+            Text("Ghép đôi bằng link và đồng bộ giữa hai tài khoản sẽ khả dụng sau khi cấu hình Supabase.")
                 .font(AppTypography.secondary)
                 .foregroundStyle(AppTheme.muted)
                 .multilineTextAlignment(.center)
@@ -120,37 +127,30 @@ struct PairingView: View {
                     .padding(.vertical, 16)
                     .background(AppTheme.burgundy, in: Capsule())
             }
-            .disabled(isLoading)
+            .disabled(isLoading || !inviteToken.isEmpty)
 
             HStack(spacing: 12) {
                 Rectangle().fill(AppTheme.border).frame(height: 1)
-                Text("HOẶC")
-                    .font(AppTypography.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.muted)
+                Text("HOẶC").font(AppTypography.caption.weight(.semibold)).foregroundStyle(AppTheme.muted)
                 Rectangle().fill(AppTheme.border).frame(height: 1)
             }
             .padding(.vertical, 4)
 
             VStack(alignment: .leading, spacing: 9) {
-                Text("Mã mời từ người ấy")
+                Text("Link mời từ người ấy")
                     .font(AppTypography.label)
                     .foregroundStyle(AppTheme.muted)
-
-                TextField("Dán mã ghép đôi", text: $inviteToken)
+                TextField("Mã mời sẽ tự điền khi bạn mở link", text: $inviteToken)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .font(.system(.body, design: .monospaced))
                     .padding(15)
                     .background(AppTheme.paper, in: RoundedRectangle(cornerRadius: 14))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 14)
-                            .stroke(AppTheme.border, lineWidth: 1)
-                    }
-
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppTheme.border, lineWidth: 1))
                 Button {
                     Task { await joinPrivateSpace() }
                 } label: {
-                    Label("Tham gia không gian", systemImage: "person.2")
+                    Label("Xác nhận ghép đôi", systemImage: "person.2")
                         .font(AppTypography.body.weight(.semibold))
                         .foregroundStyle(AppTheme.burgundy)
                         .frame(maxWidth: .infinity)
@@ -158,7 +158,7 @@ struct PairingView: View {
                         .background(AppTheme.paper, in: Capsule())
                         .overlay(Capsule().stroke(AppTheme.border, lineWidth: 1))
                 }
-                .disabled(isLoading || inviteToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(isLoading || !PairingTokenCodec.isValid(inviteToken))
             }
         }
         .padding(18)
@@ -172,15 +172,23 @@ struct PairingView: View {
                 Image(systemName: "heart.circle.fill")
                     .font(.system(size: 40, weight: .light))
                     .foregroundStyle(AppTheme.burgundy)
-
                 Text("Hai bạn đã ghép đôi")
                     .font(AppTypography.sectionTitle)
                     .foregroundStyle(AppTheme.charcoal)
-
-                Text("Không gian riêng đã có đủ hai thành viên.")
+                Text("Không gian riêng đã có đủ hai thành viên. Tài khoản thứ ba không thể tham gia.")
                     .font(AppTypography.secondary)
                     .foregroundStyle(AppTheme.muted)
                     .multilineTextAlignment(.center)
+                Button(role: .destructive) {
+                    isUnlinkConfirmationPresented = true
+                } label: {
+                    Label("Huỷ liên kết", systemImage: "heart.slash")
+                        .font(AppTypography.secondary.weight(.semibold))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                }
+                .disabled(isLoading)
             }
             .padding(22)
             .frame(maxWidth: .infinity)
@@ -190,45 +198,39 @@ struct PairingView: View {
                 Image(systemName: "envelope.badge.heart")
                     .font(.system(size: 34, weight: .light))
                     .foregroundStyle(AppTheme.dustyRose)
-
                 Text("Đang chờ người thương tham gia")
                     .font(AppTypography.cardTitle)
                     .foregroundStyle(AppTheme.charcoal)
-
-                Text("Chia sẻ mã mời này với đúng một người. Mã chỉ dùng được một lần và hết hạn sau 24 giờ.")
+                Text("Gửi đường link này cho đúng một người. Link chỉ sử dụng được một lần và hết hạn sau 24 giờ.")
                     .font(AppTypography.secondary)
                     .foregroundStyle(AppTheme.muted)
                     .multilineTextAlignment(.center)
 
                 if let invitation {
-                    Text(invitation.token)
-                        .font(.system(.body, design: .monospaced).weight(.semibold))
+                    Text(invitation.shareURL.absoluteString)
+                        .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(AppTheme.burgundy)
-                        .tracking(1.1)
                         .textSelection(.enabled)
                         .padding(15)
                         .frame(maxWidth: .infinity)
                         .background(AppTheme.ivory, in: RoundedRectangle(cornerRadius: 14))
-
                     Text("Hết hạn: \(invitation.expiresAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(AppTypography.caption)
                         .foregroundStyle(AppTheme.muted)
-
                     HStack(spacing: 10) {
                         Button {
-                            UIPasteboard.general.string = invitation.token
-                            statusMessage = "Đã sao chép mã mời."
+                            UIPasteboard.general.string = invitation.shareURL.absoluteString
+                            statusMessage = "Đã sao chép link mời."
                         } label: {
-                            Label("Sao chép", systemImage: "doc.on.doc")
+                            Label("Sao chép link", systemImage: "doc.on.doc")
                                 .font(AppTypography.secondary.weight(.semibold))
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
                                 .background(AppTheme.burgundy, in: Capsule())
                         }
-
-                        ShareLink(item: invitation.token) {
-                            Label("Chia sẻ", systemImage: "square.and.arrow.up")
+                        ShareLink(item: invitation.shareURL.absoluteString) {
+                            Label("Gửi link", systemImage: "square.and.arrow.up")
                                 .font(AppTypography.secondary.weight(.semibold))
                                 .foregroundStyle(AppTheme.burgundy)
                                 .frame(maxWidth: .infinity)
@@ -241,7 +243,7 @@ struct PairingView: View {
                 Button {
                     Task { await createInvitation() }
                 } label: {
-                    Text(invitation == nil ? "Tạo mã mời" : "Tạo mã mời mới")
+                    Text(invitation == nil ? "Tạo link mời" : "Tạo link mời mới")
                         .font(AppTypography.secondary.weight(.semibold))
                         .foregroundStyle(AppTheme.burgundy)
                 }
@@ -259,12 +261,9 @@ struct PairingView: View {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
-
         do {
             membership = try await repository.currentMembership()
-            if membership?.memberCount != 1 {
-                invitation = nil
-            }
+            if membership?.memberCount != 1 { invitation = nil }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -277,12 +276,11 @@ struct PairingView: View {
         errorMessage = nil
         statusMessage = nil
         defer { isLoading = false }
-
         do {
             _ = try await repository.createCouple()
             membership = try await repository.currentMembership()
             invitation = try await repository.createInvitation()
-            statusMessage = "Không gian riêng đã được tạo."
+            statusMessage = "Không gian riêng đã được tạo. Hãy gửi link cho người thương."
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -295,10 +293,9 @@ struct PairingView: View {
         errorMessage = nil
         statusMessage = nil
         defer { isLoading = false }
-
         do {
             invitation = try await repository.createInvitation()
-            statusMessage = "Mã mời đã sẵn sàng để chia sẻ."
+            statusMessage = "Link mời đã sẵn sàng để chia sẻ."
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -311,13 +308,30 @@ struct PairingView: View {
         errorMessage = nil
         statusMessage = nil
         defer { isLoading = false }
-
         do {
             _ = try await repository.redeemInvitation(inviteToken)
             membership = try await repository.currentMembership()
             invitation = nil
             inviteToken = ""
-            statusMessage = "Bạn đã tham gia không gian riêng."
+            linkRouter.clearPendingInvitation()
+            statusMessage = "Hai bạn đã kết nối thành công."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func endRelationship() async {
+        guard let repository else { return }
+        isLoading = true
+        errorMessage = nil
+        statusMessage = nil
+        defer { isLoading = false }
+        do {
+            try await repository.endCurrentCouple()
+            membership = nil
+            invitation = nil
+            statusMessage = "Liên kết đã được huỷ. Hai tài khoản hiện có thể ghép đôi lại."
         } catch {
             errorMessage = error.localizedDescription
         }
