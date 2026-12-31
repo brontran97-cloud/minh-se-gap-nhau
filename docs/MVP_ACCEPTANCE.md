@@ -40,6 +40,15 @@
 - [ ] The author can delete their own moment; deletion removes the associated private media.
 - [ ] Optional partner notifications respect per-account preferences.
 
+## Typography and accessibility
+- [ ] Web uses Fraunces for display headings and DM Sans for body/UI text.
+- [ ] Every visible web page has one H1 followed by a logical H2/H3 hierarchy.
+- [ ] Web body text remains at least 15–16 CSS px on phone layouts; compact metadata remains subordinate and readable.
+- [ ] Page title, unique Vietnamese description and Open Graph/Twitter metadata are present.
+- [ ] Native app uses AppTypography semantic styles for headings, reading text, captions and labels.
+- [ ] Native text respects Dynamic Type; headings expose semantic header traits to VoiceOver.
+- [ ] Light and dark appearances preserve sufficient contrast.
+
 ## Synchronization
 - [ ] A change by member A appears in member B's foreground app through Realtime.
 - [ ] Reconnect triggers canonical state reconciliation.
