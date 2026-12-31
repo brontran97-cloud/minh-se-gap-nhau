@@ -64,17 +64,17 @@ struct MomentsView: View {
     private var intro: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("MỘT CHÚT HÔM NAY CỦA BẠN")
-                .font(.system(size: 9, weight: .semibold))
+                .font(AppTypography.label)
                 .tracking(1.8)
                 .foregroundStyle(AppTheme.dustyRose)
 
             Text("Chia sẻ một khoảnh khắc\nđể người ấy thấy bạn.")
-                .font(.system(size: 27, weight: .regular, design: .serif))
+                .font(AppTypography.pageTitle)
                 .foregroundStyle(AppTheme.charcoal)
                 .fixedSize(horizontal: false, vertical: true)
 
             Text("Một tấm ảnh, vài dòng ngắn — chỉ dành cho hai người.")
-                .font(.footnote)
+                .font(AppTypography.secondary)
                 .foregroundStyle(AppTheme.muted)
         }
     }
@@ -83,7 +83,7 @@ struct MomentsView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("GỬI MỘT KHOẢNH KHẮC")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(AppTypography.label)
                     .tracking(1.4)
                     .foregroundStyle(AppTheme.muted)
 
@@ -144,12 +144,12 @@ struct MomentsView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Đang làm gì?")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(AppTypography.caption.weight(.semibold))
                     .foregroundStyle(AppTheme.muted)
 
                 TextField("Ví dụ: Đang uống cà phê và nhớ bạn...", text: $caption, axis: .vertical)
                     .lineLimit(2...4)
-                    .font(.system(size: 13))
+                    .font(AppTypography.secondary)
                     .padding(12)
                     .background(AppTheme.ivory, in: RoundedRectangle(cornerRadius: 13))
                     .foregroundStyle(AppTheme.charcoal)
@@ -158,11 +158,11 @@ struct MomentsView: View {
             Toggle(isOn: $sharesPlace.animation(.easeInOut(duration: 0.2))) {
                 VStack(alignment: .leading, spacing: 3) {
                     Label("Chia sẻ vị trí hiện tại", systemImage: "mappin.and.ellipse")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(AppTypography.caption.weight(.semibold))
                         .foregroundStyle(AppTheme.charcoal)
 
                     Text("Chỉ lấy vị trí một lần cho ảnh này")
-                        .font(.system(size: 9))
+                        .font(AppTypography.caption)
                         .foregroundStyle(AppTheme.muted)
                 }
             }
@@ -177,27 +177,27 @@ struct MomentsView: View {
 
             if sharesPlace {
                 TextField("Tên địa điểm hoặc khu vực", text: $placeProvider.placeLabel)
-                    .font(.system(size: 12))
+                    .font(AppTypography.secondary)
                     .padding(12)
                     .background(AppTheme.ivory, in: RoundedRectangle(cornerRadius: 13))
                     .foregroundStyle(AppTheme.charcoal)
 
                 if placeProvider.isLoading {
                     Label("Đang xác định địa điểm…", systemImage: "location")
-                        .font(.system(size: 9))
+                        .font(AppTypography.caption)
                         .foregroundStyle(AppTheme.muted)
                 }
 
                 if let errorMessage = placeProvider.errorMessage {
                     Text(errorMessage)
-                        .font(.system(size: 9))
+                        .font(AppTypography.caption)
                         .foregroundStyle(AppTheme.muted)
                 }
             }
 
             Button(action: publishLocalMoment) {
                 Label("Gửi khoảnh khắc", systemImage: "paperplane.fill")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(AppTypography.secondary.weight(.semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
@@ -211,7 +211,7 @@ struct MomentsView: View {
 
             if let statusMessage {
                 Text(statusMessage)
-                    .font(.system(size: 10))
+                    .font(AppTypography.caption)
                     .foregroundStyle(AppTheme.muted)
             }
         }
@@ -231,11 +231,11 @@ struct MomentsView: View {
                 .foregroundStyle(AppTheme.burgundy)
 
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .font(AppTypography.caption.weight(.semibold))
                 .foregroundStyle(AppTheme.charcoal)
 
             Text(subtitle)
-                .font(.system(size: 9))
+                .font(AppTypography.caption)
                 .foregroundStyle(AppTheme.muted)
         }
         .frame(maxWidth: .infinity)
@@ -252,14 +252,14 @@ struct MomentsView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("DÒNG KHOẢNH KHẮC")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(AppTypography.label)
                     .tracking(1.5)
                     .foregroundStyle(AppTheme.muted)
 
                 Spacer()
 
                 Text("\(moments.count) ảnh")
-                    .font(.system(size: 9))
+                    .font(AppTypography.caption)
                     .foregroundStyle(AppTheme.muted)
             }
 
@@ -270,11 +270,11 @@ struct MomentsView: View {
                         .foregroundStyle(AppTheme.dustyRose)
 
                     Text("Chưa có khoảnh khắc nào")
-                        .font(.system(size: 16, weight: .regular, design: .serif))
+                        .font(AppTypography.sectionTitle)
                         .foregroundStyle(AppTheme.charcoal)
 
                     Text("Bức ảnh đầu tiên sẽ bắt đầu dòng khoảnh khắc của hai người.")
-                        .font(.system(size: 10))
+                        .font(AppTypography.caption)
                         .foregroundStyle(AppTheme.muted)
                         .multilineTextAlignment(.center)
                 }
@@ -293,17 +293,17 @@ struct MomentsView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
                 Text("B")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(AppTypography.caption.weight(.semibold))
                     .foregroundStyle(.white)
                     .frame(width: 30, height: 30)
                     .background(AppTheme.burgundy, in: Circle())
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Bạn")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(AppTypography.caption.weight(.semibold))
                         .foregroundStyle(AppTheme.charcoal)
                     Text(moment.createdAt.formatted(date: .abbreviated, time: .shortened))
-                        .font(.system(size: 8))
+                        .font(AppTypography.caption)
                         .foregroundStyle(AppTheme.muted)
                 }
 
@@ -324,13 +324,13 @@ struct MomentsView: View {
             VStack(alignment: .leading, spacing: 7) {
                 if !moment.caption.isEmpty {
                     Text(moment.caption)
-                        .font(.system(size: 12))
+                        .font(AppTypography.secondary)
                         .foregroundStyle(AppTheme.charcoal)
                 }
 
                 if let place = moment.place, !place.isEmpty {
                     Label(place, systemImage: "mappin.and.ellipse")
-                        .font(.system(size: 9))
+                        .font(AppTypography.caption)
                         .foregroundStyle(AppTheme.muted)
                 }
             }
@@ -346,7 +346,7 @@ struct MomentsView: View {
             "Bản thử nghiệm chỉ lưu ảnh trong phiên ứng dụng này. Ảnh chưa được tải lên hoặc đồng bộ sang điện thoại người kia.",
             systemImage: "info.circle"
         )
-        .font(.system(size: 9))
+        .font(AppTypography.caption)
         .foregroundStyle(AppTheme.muted)
         .fixedSize(horizontal: false, vertical: true)
     }
