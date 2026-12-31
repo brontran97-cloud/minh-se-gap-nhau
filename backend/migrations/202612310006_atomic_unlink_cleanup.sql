@@ -7,12 +7,13 @@ create table if not exists public.couple_cleanup_jobs (
   couple_id uuid not null,
   requested_by uuid not null,
   status text not null default 'pending'
-    check (status in ('pending', 'processing')),
+    check (status in ('pending', 'processing', 'completed')),
   storage_keys text[] not null default '{}'::text[],
   attempt_count integer not null default 0,
   lease_expires_at timestamptz,
   last_error text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  completed_at timestamptz
 );
 
 alter table public.couple_cleanup_jobs enable row level security;
@@ -36,10 +37,9 @@ create or replace function public.can_upload_couple_moment(
 )
 returns boolean
 language plpgsql
-stable
 security definer
 set search_path = ''
-as $$
+as $
 begin
   if p_owner_user_id is distinct from (select auth.uid()) then
     return false;
@@ -191,7 +191,8 @@ returns table (
   job_id uuid,
   couple_id uuid,
   storage_keys text[],
-  attempt_count integer
+  attempt_count integer,
+  already_completed boolean
 )
 language plpgsql
 security definer
@@ -203,13 +204,21 @@ begin
   select job.id
     into claimed_id
   from public.couple_cleanup_jobs job
-  where (p_requesting_user_id is null or job.requested_by = p_requesting_user_id)
-    and (p_job_id is null or job.id = p_job_id)
-    and (
-      job.status = 'pending'
-      or (
-        job.status = 'processing'
-        and job.lease_expires_at <= pg_catalog.now()
+  where (
+      p_job_id is not null
+      and job.id = p_job_id
+      and job.status = 'completed'
+      and (p_requesting_user_id is null or job.requested_by = p_requesting_user_id)
+    )
+    or (
+      (p_requesting_user_id is null or job.requested_by = p_requesting_user_id)
+      and (p_job_id is null or job.id = p_job_id)
+      and (
+        job.status = 'pending'
+        or (
+          job.status = 'processing'
+          and job.lease_expires_at <= pg_catalog.now()
+        )
       )
     )
   order by job.created_at
@@ -220,6 +229,19 @@ begin
     return;
   end if;
 
+  if exists (
+    select 1
+    from public.couple_cleanup_jobs job
+    where job.id = claimed_id
+      and job.status = 'completed'
+  ) then
+    return query
+    select job.id, job.couple_id, job.storage_keys, job.attempt_count, true
+    from public.couple_cleanup_jobs job
+    where job.id = claimed_id;
+    return;
+  end if;
+
   return query
   update public.couple_cleanup_jobs job
   set status = 'processing',
@@ -227,7 +249,7 @@ begin
       lease_expires_at = pg_catalog.now() + interval '5 minutes',
       last_error = null
   where job.id = claimed_id
-  returning job.id, job.couple_id, job.storage_keys, job.attempt_count;
+  returning job.id, job.couple_id, job.storage_keys, job.attempt_count, false;
 end;
 $$;
 
@@ -238,7 +260,13 @@ security definer
 set search_path = ''
 as $$
 begin
-  delete from public.couple_cleanup_jobs
+  update public.couple_cleanup_jobs
+  set status = 'completed',
+      couple_id = null,
+      storage_keys = '{}'::text[],
+      lease_expires_at = null,
+      last_error = null,
+      completed_at = pg_catalog.now()
   where id = p_job_id
     and status = 'processing';
 
