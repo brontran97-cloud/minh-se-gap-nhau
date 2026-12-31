@@ -1,0 +1,789 @@
+import { DurableObject } from "cloudflare:workers";
+
+interface Env {
+  DB: D1Database;
+  MEDIA: R2Bucket;
+  REALTIME: DurableObjectNamespace<CoupleRealtimeRoom>;
+  JWT_SECRET: string;
+  APPLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  GOOGLE_REDIRECT_URI?: string;
+  EMAIL?: { send(message: { from: string; to: string; subject: string; text: string; html: string }): Promise<{ messageId: string }> };
+  EMAIL_FROM?: string;
+  APP_ORIGIN?: string;
+}
+
+interface AuthUser {
+  id: string;
+  email: string;
+}
+
+interface JwtClaims {
+  sub: string;
+  email: string;
+  iss: string;
+  aud: string;
+  iat: number;
+  exp: number;
+}
+
+interface CoupleRow {
+  couple_id: string;
+  member_count: number;
+}
+
+const ACCESS_TOKEN_SECONDS = 15 * 60;
+const REFRESH_TOKEN_SECONDS = 60 * 60 * 24 * 30;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const ISSUER = "minh-se-gap-nhau";
+
+export class CoupleRealtimeRoom extends DurableObject<Env> {
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/publish") {
+      const payload = await request.json<{ type: string; coupleId: string; actorId: string; createdAt: string }>();
+      const message = JSON.stringify(payload);
+      for (const socket of this.ctx.getWebSockets()) {
+        try { socket.send(message); } catch { socket.close(1011, "delivery_failed"); }
+      }
+      return Response.json({ delivered: true });
+    }
+
+    if (request.headers.get("Upgrade") !== "websocket") {
+      return new Response("WebSocket upgrade required", { status: 426 });
+    }
+
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1]);
+    pair[1].send(JSON.stringify({ type: "connected", at: new Date().toISOString() }));
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {
+    if (typeof message !== "string" || message.length > 1024) {
+      socket.close(1009, "message_too_large");
+      return;
+    }
+    try {
+      const value = JSON.parse(message) as { type?: string };
+      if (value.type === "ping") socket.send(JSON.stringify({ type: "pong", at: new Date().toISOString() }));
+    } catch {
+      socket.close(1007, "invalid_message");
+    }
+  }
+
+  webSocketClose(socket: WebSocket): void {
+    try { socket.close(); } catch { /* Socket is already closed. */ }
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    const cors = corsHeaders(request);
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+    if (url.pathname === "/health" && request.method === "GET") {
+      return json({ status: "ok", service: "minh-se-gap-nhau-api" }, 200, cors);
+    }
+
+    try {
+      const response = await route(request, env, ctx, url);
+      cors.forEach((value, key) => response.headers.set(key, value));
+      return response;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "internal_error";
+      console.error(JSON.stringify({ level: "error", message, path: url.pathname }));
+      return json({ error: publicError(message) }, statusForError(message), cors);
+    }
+  },
+
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(processCleanupJobs(env, 10));
+  }
+};
+
+async function route(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
+  const path = url.pathname;
+  if (path === "/v1/auth/register" && request.method === "POST") return register(request, env);
+  if (path === "/v1/auth/login" && request.method === "POST") return login(request, env);
+  if (path === "/v1/auth/apple" && request.method === "POST") return signInApple(request, env);
+  if (path === "/v1/auth/refresh" && request.method === "POST") return refreshSession(request, env);
+  if (path === "/v1/auth/logout" && request.method === "POST") return logout(request, env);
+  if (path === "/v1/auth/verify-email" && request.method === "POST") return verifyEmail(request, env);
+  if (path === "/v1/auth/password-reset/request" && request.method === "POST") return requestPasswordReset(request, env);
+  if (path === "/v1/auth/password-reset/complete" && request.method === "POST") return completePasswordReset(request, env);
+
+  const user = await requireUser(request, env);
+  if (path === "/v1/me" && request.method === "GET") return getProfile(env, user);
+  if (path === "/v1/me" && request.method === "PATCH") return saveProfile(request, env, user);
+  if (path === "/v1/couples" && request.method === "POST") return createCouple(env, user);
+  if (path === "/v1/couples/me" && request.method === "GET") return currentCouple(env, user);
+  if (path === "/v1/couples/me" && request.method === "DELETE") return unlinkCouple(env, user);
+  if (path === "/v1/invitations" && request.method === "POST") return createInvitation(env, user);
+  if (path === "/v1/invitations/redeem" && request.method === "POST") return redeemInvitation(request, env, user);
+  if (path === "/v1/reunion" && request.method === "GET") return getReunion(env, user);
+  if (path === "/v1/reunion" && request.method === "PUT") return saveReunion(request, env, user, ctx);
+  if (path === "/v1/relationship" && request.method === "GET") return getRelationship(env, user);
+  if (path === "/v1/relationship" && request.method === "PUT") return saveRelationship(request, env, user, ctx);
+  if (path === "/v1/history" && request.method === "GET") return getHistory(env, user);
+  if (path === "/v1/moments" && request.method === "GET") return getMoments(env, user);
+  if (path === "/v1/moments" && request.method === "POST") return createMoment(request, env, user, ctx);
+  if (path.startsWith("/v1/moments/") && request.method === "DELETE") return deleteMoment(path.split("/").pop()!, env, user, ctx);
+  if (path.startsWith("/v1/media/") && request.method === "GET") return readMedia(decodeURIComponent(path.slice("/v1/media/".length)), env, user);
+  if (path === "/v1/realtime" && request.method === "GET") return connectRealtime(request, env, user);
+  if (path === "/v1/cleanup/retry" && request.method === "POST") return retryCleanup(env, user);
+  return json({ error: "not_found" }, 404);
+}
+
+async function register(request: Request, env: Env): Promise<Response> {
+  const body = await bodyJson<{ email?: string; password?: string }>(request);
+  const email = normalizeEmail(body.email);
+  const password = validatePassword(body.password);
+  if (!env.EMAIL || !env.EMAIL_FROM) return json({ error: "email_delivery_not_configured" }, 503);
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first<{ id: string }>();
+  if (existing) return json({ error: "account_already_exists" }, 409);
+
+  const userId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const passwordHash = await hashPassword(password);
+  const token = randomToken(32);
+  const tokenHash = await sha256(token);
+  const tokenId = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO users (id,email,password_hash,created_at,updated_at) VALUES (?,?,?,?,?)")
+      .bind(userId, email, passwordHash, now, now),
+    env.DB.prepare("INSERT INTO profiles (user_id,display_name,updated_at) VALUES (?,?,?)")
+      .bind(userId, email.split("@")[0].slice(0, 40) || "Bạn", now),
+    env.DB.prepare("INSERT INTO email_tokens (id,user_id,token_hash,purpose,created_at,expires_at) VALUES (?,?,?,?,?,?)")
+      .bind(tokenId, userId, tokenHash, "verify_email", now, expiresAt)
+  ]);
+
+  try {
+    await sendEmail(env, email, "Xác minh tài khoản Mình Sẽ Gặp Nhau", token, "verify");
+  } catch {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM email_tokens WHERE id = ?").bind(tokenId),
+      env.DB.prepare("DELETE FROM users WHERE id = ?").bind(userId)
+    ]);
+    throw new Error("email_delivery_failed");
+  }
+  return json({ verification_required: true }, 202);
+}
+
+async function login(request: Request, env: Env): Promise<Response> {
+  const body = await bodyJson<{ email?: string; password?: string }>(request);
+  const email = normalizeEmail(body.email);
+  const password = validatePassword(body.password);
+  const user = await env.DB.prepare(
+    "SELECT id,email,password_hash,email_verified_at,disabled_at FROM users WHERE email = ?"
+  ).bind(email).first<{ id: string; email: string; password_hash: string | null; email_verified_at: string | null; disabled_at: string | null }>();
+  if (!user || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
+    return json({ error: "invalid_credentials" }, 401);
+  }
+  if (user.disabled_at) return json({ error: "account_disabled" }, 403);
+  if (!user.email_verified_at) return json({ error: "email_not_verified" }, 403);
+  return issueSession(env, { id: user.id, email: user.email });
+}
+
+async function signInApple(request: Request, env: Env): Promise<Response> {
+  if (!env.APPLE_CLIENT_ID) return json({ error: "apple_sign_in_not_configured" }, 503);
+  const body = await bodyJson<{ identity_token?: string; nonce?: string }>(request);
+  if (!body.identity_token || !body.nonce) return json({ error: "invalid_identity_token" }, 400);
+  const claims = await verifyIdentityToken(body.identity_token, "apple", env.APPLE_CLIENT_ID);
+  const expectedNonce = await sha256(body.nonce);
+  if (!constantTimeEqual(String(claims.nonce ?? ""), expectedNonce)) return json({ error: "invalid_identity_nonce" }, 401);
+  const email = normalizeEmail(String(claims.email ?? ""));
+  const user = await findOrCreateOAuthUser(env, "apple", String(claims.sub), email, Boolean(claims.email_verified));
+  return issueSession(env, user);
+}
+
+async function refreshSession(request: Request, env: Env): Promise<Response> {
+  const body = await bodyJson<{ refresh_token?: string }>(request);
+  if (!body.refresh_token) return json({ error: "refresh_token_required" }, 400);
+  const hash = await sha256(body.refresh_token);
+  const session = await env.DB.prepare(
+    "SELECT s.id,s.user_id,s.expires_at,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.refresh_token_hash=? AND s.revoked_at IS NULL"
+  ).bind(hash).first<{ id: string; user_id: string; expires_at: string; email: string }>();
+  if (!session || Date.parse(session.expires_at) <= Date.now()) return json({ error: "invalid_refresh_token" }, 401);
+  const user = { id: session.user_id, email: session.email };
+  const nextRefresh = randomToken(48);
+  const nextHash = await sha256(nextRefresh);
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL").bind(now, session.id),
+    env.DB.prepare("INSERT INTO sessions (id,user_id,refresh_token_hash,created_at,expires_at) VALUES (?,?,?,?,?)")
+      .bind(crypto.randomUUID(), user.id, nextHash, now, new Date(Date.now() + REFRESH_TOKEN_SECONDS * 1000).toISOString())
+  ]);
+  return json({ access_token: await createAccessToken(env, user), refresh_token: nextRefresh, token_type: "Bearer", expires_in: ACCESS_TOKEN_SECONDS });
+}
+
+async function logout(request: Request, env: Env): Promise<Response> {
+  const body = await bodyJson<{ refresh_token?: string }>(request);
+  if (body.refresh_token) {
+    await env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE refresh_token_hash=? AND revoked_at IS NULL")
+      .bind(new Date().toISOString(), await sha256(body.refresh_token)).run();
+  }
+  return json({ signed_out: true });
+}
+
+async function verifyEmail(request: Request, env: Env): Promise<Response> {
+  const body = await bodyJson<{ token?: string }>(request);
+  if (!body.token) return json({ error: "verification_token_required" }, 400);
+  const token = await env.DB.prepare(
+    "SELECT id,user_id FROM email_tokens WHERE token_hash=? AND purpose='verify_email' AND consumed_at IS NULL AND expires_at>?"
+  ).bind(await sha256(body.token), new Date().toISOString()).first<{ id: string; user_id: string }>();
+  if (!token) return json({ error: "verification_token_invalid_or_expired" }, 400);
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE email_tokens SET consumed_at=? WHERE id=? AND consumed_at IS NULL").bind(now, token.id),
+    env.DB.prepare("UPDATE users SET email_verified_at=?,updated_at=? WHERE id=?").bind(now, now, token.user_id)
+  ]);
+  return json({ verified: true });
+}
+
+async function requestPasswordReset(request: Request, env: Env): Promise<Response> {
+  if (!env.EMAIL || !env.EMAIL_FROM) return json({ error: "email_delivery_not_configured" }, 503);
+  const body = await bodyJson<{ email?: string }>(request);
+  const email = normalizeEmail(body.email);
+  const user = await env.DB.prepare("SELECT id FROM users WHERE email=? AND email_verified_at IS NOT NULL AND disabled_at IS NULL")
+    .bind(email).first<{ id: string }>();
+  if (!user) return json({ accepted: true });
+  const token = randomToken(32);
+  const tokenId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE email_tokens SET consumed_at=? WHERE user_id=? AND purpose='reset_password' AND consumed_at IS NULL").bind(now, user.id),
+    env.DB.prepare("INSERT INTO email_tokens (id,user_id,token_hash,purpose,created_at,expires_at) VALUES (?,?,?,?,?,?)")
+      .bind(tokenId, user.id, await sha256(token), "reset_password", now, expiresAt)
+  ]);
+  try { await sendEmail(env, email, "Khôi phục mật khẩu", token, "reset"); }
+  catch { throw new Error("email_delivery_failed"); }
+  return json({ accepted: true });
+}
+
+async function completePasswordReset(request: Request, env: Env): Promise<Response> {
+  const body = await bodyJson<{ token?: string; password?: string }>(request);
+  if (!body.token) return json({ error: "reset_token_required" }, 400);
+  const password = validatePassword(body.password);
+  const token = await env.DB.prepare(
+    "SELECT id,user_id FROM email_tokens WHERE token_hash=? AND purpose='reset_password' AND consumed_at IS NULL AND expires_at>?"
+  ).bind(await sha256(body.token), new Date().toISOString()).first<{ id: string; user_id: string }>();
+  if (!token) return json({ error: "reset_token_invalid_or_expired" }, 400);
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=?").bind(await hashPassword(password), now, token.user_id),
+    env.DB.prepare("UPDATE email_tokens SET consumed_at=? WHERE id=? AND consumed_at IS NULL").bind(now, token.id),
+    env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(now, token.user_id)
+  ]);
+  return json({ password_updated: true });
+}
+
+async function getProfile(env: Env, user: AuthUser): Promise<Response> {
+  const profile = await env.DB.prepare(
+    "SELECT user_id,display_name,avatar_key FROM profiles WHERE user_id=?"
+  ).bind(user.id).first();
+  return json({ user: { id: user.id, email: user.email }, profile });
+}
+
+async function saveProfile(request: Request, env: Env, user: AuthUser): Promise<Response> {
+  const body = await bodyJson<{ display_name?: string }>(request);
+  const displayName = String(body.display_name ?? "").trim();
+  if (!displayName || displayName.length > 40) return json({ error: "invalid_display_name" }, 400);
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO profiles (user_id,display_name,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET display_name=excluded.display_name,updated_at=excluded.updated_at"
+  ).bind(user.id, displayName, now).run();
+  return getProfile(env, user);
+}
+
+async function createCouple(env: Env, user: AuthUser): Promise<Response> {
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  try {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO couples (id,created_by,created_at) VALUES (?,?,?)").bind(id, user.id, now),
+      env.DB.prepare("INSERT INTO couple_members (couple_id,user_id,joined_at,is_active) VALUES (?,?,?,1)").bind(id, user.id, now)
+    ]);
+  } catch { return json({ error: "user_already_paired" }, 409); }
+  return json({ couple_id: id, member_count: 1 }, 201);
+}
+
+async function currentCouple(env: Env, user: AuthUser): Promise<Response> {
+  const row = await env.DB.prepare(
+    "SELECT cm.couple_id,COUNT(m.user_id) AS member_count FROM couple_members cm JOIN couple_members m ON m.couple_id=cm.couple_id AND m.is_active=1 WHERE cm.user_id=? AND cm.is_active=1 GROUP BY cm.couple_id LIMIT 1"
+  ).bind(user.id).first<CoupleRow>();
+  return json({ membership: row ?? null });
+}
+
+async function createInvitation(env: Env, user: AuthUser): Promise<Response> {
+  const membership = await activeMembership(env, user.id);
+  if (!membership) return json({ error: "couple_required" }, 409);
+  if (membership.member_count !== 1) return json({ error: "couple_already_full" }, 409);
+  const token = randomToken(32);
+  const now = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const id = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO invitations (id,couple_id,token_hash,created_by,created_at,expires_at) VALUES (?,?,?,?,?,?)"
+  ).bind(id, membership.couple_id, await sha256(token), user.id, now, expiresAt).run();
+  return json({ id, token, expires_at: expiresAt }, 201);
+}
+
+async function redeemInvitation(request: Request, env: Env, user: AuthUser): Promise<Response> {
+  const body = await bodyJson<{ token?: string }>(request);
+  if (!body.token || body.token.length > 256) return json({ error: "invalid_invitation" }, 400);
+  const tokenHash = await sha256(body.token);
+  const invite = await env.DB.prepare(
+    "SELECT id,couple_id FROM invitations WHERE token_hash=? AND redeemed_at IS NULL AND expires_at>?"
+  ).bind(tokenHash, new Date().toISOString()).first<{ id: string; couple_id: string }>();
+  if (!invite) return json({ error: "invitation_invalid_expired_or_used" }, 400);
+  const now = new Date().toISOString();
+  try {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE invitations SET redeemed_at=?,redeemed_by=? WHERE id=? AND redeemed_at IS NULL AND expires_at>?")
+        .bind(now, user.id, invite.id, now),
+      env.DB.prepare("INSERT INTO couple_members (couple_id,user_id,joined_at,is_active) SELECT ?,?,?,1 WHERE EXISTS (SELECT 1 FROM invitations WHERE id=? AND redeemed_by=? AND redeemed_at=?)")
+        .bind(invite.couple_id, user.id, now, invite.id, user.id, now)
+    ]);
+  } catch { return json({ error: "user_already_paired_or_couple_full" }, 409); }
+  const membership = await activeMembership(env, user.id);
+  if (!membership) return json({ error: "invitation_redemption_failed" }, 409);
+  await publish(env, invite.couple_id, { type: "membership_changed", coupleId: invite.couple_id, actorId: user.id, createdAt: now });
+  return json({ couple_id: invite.couple_id, member_count: membership.member_count }, 200);
+}
+
+async function getReunion(env: Env, user: AuthUser): Promise<Response> {
+  const membership = await activeMembership(env, user.id);
+  if (!membership) return json({ reunion: null });
+  const reunion = await env.DB.prepare("SELECT reunion_at,timezone_id,local_datetime,updated_by,updated_at FROM reunion_plans WHERE couple_id=?")
+    .bind(membership.couple_id).first();
+  return json({ reunion });
+}
+
+async function saveReunion(request: Request, env: Env, user: AuthUser, ctx: ExecutionContext): Promise<Response> {
+  const membership = await activeMembership(env, user.id);
+  if (!membership) return json({ error: "couple_required" }, 409);
+  const body = await bodyJson<{ reunion_at?: string; timezone_id?: string; local_datetime?: string; operation_id?: string }>(request);
+  const reunionAt = validDate(body.reunion_at);
+  const timezone = String(body.timezone_id ?? "");
+  const localDateTime = String(body.local_datetime ?? "");
+  const operationId = validUUID(body.operation_id);
+  if (!reunionAt || Date.parse(reunionAt) <= Date.now() || !timezone || timezone.length > 80 || !localDateTime || !operationId) {
+    return json({ error: "invalid_reunion_request" }, 400);
+  }
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO reunion_plans (id,couple_id,reunion_at,timezone_id,local_datetime,updated_by,updated_at,last_operation_id) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(couple_id) DO UPDATE SET reunion_at=excluded.reunion_at,timezone_id=excluded.timezone_id,local_datetime=excluded.local_datetime,updated_by=excluded.updated_by,updated_at=excluded.updated_at,last_operation_id=excluded.last_operation_id WHERE NOT EXISTS (SELECT 1 FROM reunion_history WHERE operation_id=excluded.last_operation_id)"
+  ).bind(crypto.randomUUID(), membership.couple_id, reunionAt, timezone, localDateTime, user.id, now, operationId).run();
+  ctx.waitUntil(publish(env, membership.couple_id, { type: "reunion_changed", coupleId: membership.couple_id, actorId: user.id, createdAt: now }));
+  return getReunion(env, user);
+}
+
+async function getRelationship(env: Env, user: AuthUser): Promise<Response> {
+  const membership = await activeMembership(env, user.id);
+  if (!membership) return json({ relationship: null });
+  const relationship = await env.DB.prepare(
+    "SELECT relationship_start_date,timezone_id,updated_by,updated_at FROM relationship_profiles WHERE couple_id=?"
+  ).bind(membership.couple_id).first();
+  return json({ relationship });
+}
+
+async function saveRelationship(request: Request, env: Env, user: AuthUser, ctx: ExecutionContext): Promise<Response> {
+  const membership = await activeMembership(env, user.id);
+  if (!membership) return json({ error: "couple_required" }, 409);
+  const body = await bodyJson<{ relationship_start_date?: string; timezone_id?: string; operation_id?: string }>(request);
+  const date = validDateOnly(body.relationship_start_date);
+  const timezone = String(body.timezone_id ?? "");
+  const operationId = validUUID(body.operation_id);
+  if (!date || date > new Date().toISOString().slice(0, 10) || !timezone || timezone.length > 80 || !operationId) {
+    return json({ error: "invalid_relationship_date_request" }, 400);
+  }
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO relationship_profiles (couple_id,relationship_start_date,timezone_id,updated_by,updated_at,last_operation_id) VALUES (?,?,?,?,?,?) ON CONFLICT(couple_id) DO UPDATE SET relationship_start_date=excluded.relationship_start_date,timezone_id=excluded.timezone_id,updated_by=excluded.updated_by,updated_at=excluded.updated_at,last_operation_id=excluded.last_operation_id WHERE NOT EXISTS (SELECT 1 FROM relationship_history WHERE operation_id=excluded.last_operation_id)"
+  ).bind(membership.couple_id, date, timezone, user.id, now, operationId).run();
+  ctx.waitUntil(publish(env, membership.couple_id, { type: "relationship_changed", coupleId: membership.couple_id, actorId: user.id, createdAt: now }));
+  return getRelationship(env, user);
+}
+
+async function getHistory(env: Env, user: AuthUser): Promise<Response> {
+  const membership = await activeMembership(env, user.id);
+  if (!membership) return json({ history: [] });
+  const [reunion, relationship] = await Promise.all([
+    env.DB.prepare("SELECT id,created_at,previous_reunion_at,new_reunion_at FROM reunion_history WHERE couple_id=? ORDER BY created_at DESC LIMIT 100").bind(membership.couple_id).all(),
+    env.DB.prepare("SELECT id,created_at,previous_start_date,new_start_date FROM relationship_history WHERE couple_id=? ORDER BY created_at DESC LIMIT 100").bind(membership.couple_id).all()
+  ]);
+  const items = [
+    ...(reunion.results ?? []).map((r: Record<string, unknown>) => ({ ...r, type: "reunion" })),
+    ...(relationship.results ?? []).map((r: Record<string, unknown>) => ({ ...r, type: "relationship" }))
+  ].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  return json({ history: items.slice(0, 100) });
+}
+
+async function createMoment(request: Request, env: Env, user: AuthUser, ctx: ExecutionContext): Promise<Response> {
+  const membership = await activeMembership(env, user.id);
+  if (!membership) return json({ error: "couple_required" }, 409);
+  const contentType = request.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() ?? "";
+  if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) return json({ error: "unsupported_image_type" }, 415);
+  const length = Number(request.headers.get("Content-Length") ?? 0);
+  if (length > MAX_IMAGE_BYTES) return json({ error: "image_too_large" }, 413);
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMAGE_BYTES) return json({ error: "image_too_large_or_empty" }, 413);
+  const caption = request.headers.get("X-Moment-Caption")?.slice(0, 500) ?? null;
+  const placeLabel = request.headers.get("X-Moment-Place")?.slice(0, 180) ?? null;
+  const locationShared = request.headers.get("X-Location-Shared") === "true";
+  const momentId = crypto.randomUUID();
+  const key = "moments/" + membership.couple_id + "/" + momentId + extensionFor(contentType);
+  const now = new Date().toISOString();
+
+  await env.MEDIA.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { coupleId: membership.couple_id, authorId: user.id } });
+  try {
+    await env.DB.prepare(
+      "INSERT INTO moments (id,couple_id,author_user_id,storage_key,content_type,caption,place_label,location_shared,created_at) VALUES (?,?,?,?,?,?,?,?,?)"
+    ).bind(momentId, membership.couple_id, user.id, key, contentType, caption, locationShared ? placeLabel : null, locationShared ? 1 : 0, now).run();
+  } catch (error) {
+    await env.MEDIA.delete(key);
+    throw error;
+  }
+  ctx.waitUntil(publish(env, membership.couple_id, { type: "moment_created", coupleId: membership.couple_id, actorId: user.id, createdAt: now }));
+  return json({ id: momentId, author_user_id: user.id, storage_key: key, caption, place_label: locationShared ? placeLabel : null, location_shared: locationShared, created_at: now }, 201);
+}
+
+async function getMoments(env: Env, user: AuthUser): Promise<Response> {
+  const membership = await activeMembership(env, user.id);
+  if (!membership) return json({ moments: [] });
+  const rows = await env.DB.prepare(
+    "SELECT id,author_user_id,storage_key,content_type,caption,place_label,location_shared,created_at FROM moments WHERE couple_id=? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100"
+  ).bind(membership.couple_id).all();
+  return json({ moments: (rows.results ?? []).map((row: Record<string, unknown>) => ({ ...row, media_path: "/v1/media/" + encodeURIComponent(String(row.storage_key)) })) });
+}
+
+async function readMedia(key: string, env: Env, user: AuthUser): Promise<Response> {
+  if (!key.startsWith("moments/") && !key.startsWith("profiles/" + user.id + "/")) return json({ error: "media_not_found" }, 404);
+  if (key.startsWith("moments/")) {
+    const coupleId = key.split("/")[1];
+    const membership = await env.DB.prepare("SELECT 1 FROM couple_members WHERE couple_id=? AND user_id=? AND is_active=1")
+      .bind(coupleId, user.id).first();
+    if (!membership) return json({ error: "media_not_found" }, 404);
+  }
+  const object = await env.MEDIA.get(key);
+  if (!object) return json({ error: "media_not_found" }, 404);
+  const headers = new Headers();
+  object.writeHttpMetadata(headers);
+  headers.set("Cache-Control", "private, no-store");
+  headers.set("ETag", object.httpEtag);
+  return new Response(object.body, { headers });
+}
+
+async function deleteMoment(momentId: string, env: Env, user: AuthUser, ctx: ExecutionContext): Promise<Response> {
+  const membership = await activeMembership(env, user.id);
+  if (!membership) return json({ error: "couple_required" }, 409);
+  const moment = await env.DB.prepare("SELECT storage_key FROM moments WHERE id=? AND couple_id=? AND deleted_at IS NULL")
+    .bind(momentId, membership.couple_id).first<{ storage_key: string }>();
+  if (!moment) return json({ error: "moment_not_found" }, 404);
+  await env.DB.prepare("UPDATE moments SET deleted_at=? WHERE id=? AND couple_id=?")
+    .bind(new Date().toISOString(), momentId, membership.couple_id).run();
+  ctx.waitUntil(env.MEDIA.delete(moment.storage_key));
+  ctx.waitUntil(publish(env, membership.couple_id, { type: "moment_deleted", coupleId: membership.couple_id, actorId: user.id, createdAt: new Date().toISOString() }));
+  return json({ deleted: true });
+}
+
+async function unlinkCouple(env: Env, user: AuthUser): Promise<Response> {
+  const membership = await activeMembership(env, user.id);
+  if (!membership) return json({ unlinked: true, cleanup_complete: true });
+  const now = new Date().toISOString();
+  const jobId = crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO cleanup_jobs (id,couple_id,requested_by,status,created_at,updated_at) VALUES (?,?,?,'pending',?,?)")
+      .bind(jobId, membership.couple_id, user.id, now, now),
+    env.DB.prepare("DELETE FROM invitations WHERE couple_id=?").bind(membership.couple_id),
+    env.DB.prepare("DELETE FROM moments WHERE couple_id=?").bind(membership.couple_id),
+    env.DB.prepare("DELETE FROM reunion_history WHERE couple_id=?").bind(membership.couple_id),
+    env.DB.prepare("DELETE FROM reunion_plans WHERE couple_id=?").bind(membership.couple_id),
+    env.DB.prepare("DELETE FROM relationship_history WHERE couple_id=?").bind(membership.couple_id),
+    env.DB.prepare("DELETE FROM relationship_profiles WHERE couple_id=?").bind(membership.couple_id),
+    env.DB.prepare("DELETE FROM audit_events WHERE couple_id=?").bind(membership.couple_id),
+    env.DB.prepare("DELETE FROM couple_members WHERE couple_id=?").bind(membership.couple_id),
+    env.DB.prepare("DELETE FROM couples WHERE id=?").bind(membership.couple_id)
+  ]);
+  const complete = await processCleanupJob(env, jobId);
+  return json({ unlinked: true, cleanup_complete: complete, cleanup_job_id: jobId }, complete ? 200 : 202);
+}
+
+async function retryCleanup(env: Env, user: AuthUser): Promise<Response> {
+  const jobs = await env.DB.prepare("SELECT id FROM cleanup_jobs WHERE requested_by=? AND status<>'completed' ORDER BY created_at")
+    .bind(user.id).all<{ id: string }>();
+  let complete = true;
+  for (const job of jobs.results ?? []) complete = (await processCleanupJob(env, job.id)) && complete;
+  return json({ cleanup_complete: complete });
+}
+
+async function processCleanupJobs(env: Env, limit: number): Promise<void> {
+  const jobs = await env.DB.prepare("SELECT id FROM cleanup_jobs WHERE status<>'completed' ORDER BY updated_at LIMIT ?")
+    .bind(limit).all<{ id: string }>();
+  for (const job of jobs.results ?? []) await processCleanupJob(env, job.id);
+}
+
+async function processCleanupJob(env: Env, jobId: string): Promise<boolean> {
+  const job = await env.DB.prepare("SELECT id,couple_id FROM cleanup_jobs WHERE id=? AND status<>'completed'")
+    .bind(jobId).first<{ id: string; couple_id: string }>();
+  if (!job) return true;
+  const now = new Date().toISOString();
+  await env.DB.prepare("UPDATE cleanup_jobs SET status='processing',attempts=attempts+1,updated_at=? WHERE id=?")
+    .bind(now, jobId).run();
+  try {
+    let cursor: string | undefined;
+    do {
+      const page = await env.MEDIA.list({ prefix: "moments/" + job.couple_id + "/", cursor, limit: 1000 });
+      if (page.objects.length) await env.MEDIA.delete(page.objects.map((item) => item.key));
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+    await env.DB.prepare("UPDATE cleanup_jobs SET status='completed',completed_at=?,updated_at=?,last_error=NULL WHERE id=?")
+      .bind(new Date().toISOString(), new Date().toISOString(), jobId).run();
+    return true;
+  } catch (error) {
+    await env.DB.prepare("UPDATE cleanup_jobs SET status='pending',updated_at=?,last_error=? WHERE id=?")
+      .bind(new Date().toISOString(), String(error).slice(0, 500), jobId).run();
+    return false;
+  }
+}
+
+async function connectRealtime(request: Request, env: Env, user: AuthUser): Promise<Response> {
+  const membership = await activeMembership(env, user.id);
+  if (!membership) return json({ error: "couple_required" }, 409);
+  if (request.headers.get("Upgrade") !== "websocket") return json({ error: "websocket_upgrade_required" }, 426);
+  const id = env.REALTIME.idFromName(membership.couple_id);
+  return env.REALTIME.get(id).fetch(request);
+}
+
+async function activeMembership(env: Env, userId: string): Promise<CoupleRow | null> {
+  return env.DB.prepare(
+    "SELECT cm.couple_id,COUNT(m.user_id) AS member_count FROM couple_members cm JOIN couple_members m ON m.couple_id=cm.couple_id AND m.is_active=1 WHERE cm.user_id=? AND cm.is_active=1 GROUP BY cm.couple_id LIMIT 1"
+  ).bind(userId).first<CoupleRow>();
+}
+
+async function publish(env: Env, coupleId: string, event: { type: string; coupleId: string; actorId: string; createdAt: string }): Promise<void> {
+  const stub = env.REALTIME.getByName(coupleId);
+  await stub.fetch("https://realtime.internal/publish", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(event)
+  });
+}
+
+async function requireUser(request: Request, env: Env): Promise<AuthUser> {
+  const header = request.headers.get("Authorization") ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!token) throw new Error("authentication_required");
+  const claims = await verifyAccessToken(env, token);
+  const user = await env.DB.prepare("SELECT id,email,disabled_at FROM users WHERE id=?")
+    .bind(claims.sub).first<{ id: string; email: string; disabled_at: string | null }>();
+  if (!user || user.disabled_at) throw new Error("authentication_required");
+  return { id: user.id, email: user.email };
+}
+
+async function issueSession(env: Env, user: AuthUser): Promise<Response> {
+  const refreshToken = randomToken(48);
+  const now = new Date().toISOString();
+  await env.DB.prepare("INSERT INTO sessions (id,user_id,refresh_token_hash,created_at,expires_at) VALUES (?,?,?,?,?)")
+    .bind(crypto.randomUUID(), user.id, await sha256(refreshToken), now, new Date(Date.now() + REFRESH_TOKEN_SECONDS * 1000).toISOString()).run();
+  return json({ access_token: await createAccessToken(env, user), refresh_token: refreshToken, token_type: "Bearer", expires_in: ACCESS_TOKEN_SECONDS, user });
+}
+
+async function createAccessToken(env: Env, user: AuthUser): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64Url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const payload: JwtClaims = { sub: user.id, email: user.email, iss: ISSUER, aud: "minh-se-gap-nhau-ios", iat: now, exp: now + ACCESS_TOKEN_SECONDS };
+  const encoded = base64Url(JSON.stringify(payload));
+  const input = header + "." + encoded;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.JWT_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(input));
+  return input + "." + base64UrlBytes(new Uint8Array(signature));
+}
+
+async function verifyAccessToken(env: Env, token: string): Promise<JwtClaims> {
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new Error("authentication_required");
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.JWT_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  const valid = await crypto.subtle.verify("HMAC", key, fromBase64Url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
+  if (!valid) throw new Error("authentication_required");
+  const claims = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[1]))) as JwtClaims;
+  if (claims.iss !== ISSUER || claims.aud !== "minh-se-gap-nhau-ios" || claims.exp <= Math.floor(Date.now() / 1000)) throw new Error("authentication_required");
+  return claims;
+}
+
+async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 120000, hash: "SHA-256" }, key, 256);
+  return "pbkdf2-sha256$120000$" + base64UrlBytes(salt) + "$" + base64UrlBytes(new Uint8Array(bits));
+}
+
+async function verifyPassword(password: string, encoded: string): Promise<boolean> {
+  const parts = encoded.split("$");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2-sha256" || parts[1] !== "120000") return false;
+  const salt = fromBase64Url(parts[2]);
+  const expected = fromBase64Url(parts[3]);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 120000, hash: "SHA-256" }, key, 256));
+  return constantTimeEqual(base64UrlBytes(bits), base64UrlBytes(expected));
+}
+
+async function verifyIdentityToken(token: string, provider: "apple" | "google", audience: string): Promise<Record<string, unknown>> {
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new Error("invalid_identity_token");
+  const header = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[0]))) as { alg?: string; kid?: string };
+  const claims = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[1]))) as Record<string, unknown>;
+  const issuer = provider === "apple" ? "https://appleid.apple.com" : "https://accounts.google.com";
+  const jwksURL = provider === "apple" ? "https://appleid.apple.com/auth/keys" : "https://www.googleapis.com/oauth2/v3/certs";
+  const expectedAlg = provider === "apple" ? "ES256" : "RS256";
+  if (header.alg !== expectedAlg || !header.kid || claims.iss !== issuer) throw new Error("invalid_identity_token");
+  const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (!audiences.includes(audience) || Number(claims.exp) <= Date.now() / 1000) throw new Error("invalid_identity_token");
+  const jwks = await fetch(jwksURL, { cf: { cacheTtl: 3600, cacheEverything: true } } as RequestInit).then((r) => r.json<{ keys: JsonWebKey[] }>());
+  const jwk = jwks.keys.find((item) => item.kid === header.kid);
+  if (!jwk) throw new Error("invalid_identity_token");
+  const algorithm = provider === "apple"
+    ? { name: "ECDSA", namedCurve: "P-256" }
+    : { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+  const verifyAlgorithm = provider === "apple" ? { name: "ECDSA", hash: "SHA-256" } : { name: "RSASSA-PKCS1-v1_5" };
+  const key = await crypto.subtle.importKey("jwk", jwk, algorithm, false, ["verify"]);
+  const valid = await crypto.subtle.verify(verifyAlgorithm, key, fromBase64Url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
+  if (!valid) throw new Error("invalid_identity_token");
+  return claims;
+}
+
+async function findOrCreateOAuthUser(env: Env, provider: "apple" | "google", subject: string, email: string, emailVerified: boolean): Promise<AuthUser> {
+  const column = provider === "apple" ? "apple_subject" : "google_subject";
+  const existing = await env.DB.prepare("SELECT id,email FROM users WHERE " + column + "=?").bind(subject).first<{ id: string; email: string }>();
+  if (existing) return existing;
+  const emailOwner = await env.DB.prepare("SELECT id,email FROM users WHERE email=?").bind(email).first<{ id: string; email: string }>();
+  if (emailOwner) {
+    await env.DB.prepare("UPDATE users SET " + column + "=?,email_verified_at=COALESCE(email_verified_at,?),updated_at=? WHERE id=?")
+      .bind(subject, emailVerified ? new Date().toISOString() : null, new Date().toISOString(), emailOwner.id).run();
+    return emailOwner;
+  }
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO users (id,email," + column + ",email_verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?)")
+      .bind(id, email, subject, emailVerified ? now : null, now, now),
+    env.DB.prepare("INSERT INTO profiles (user_id,display_name,updated_at) VALUES (?,?,?)")
+      .bind(id, email.split("@")[0].slice(0, 40) || "Bạn", now)
+  ]);
+  return { id, email };
+}
+
+async function sendEmail(env: Env, to: string, subject: string, token: string, purpose: "verify" | "reset"): Promise<void> {
+  if (!env.EMAIL || !env.EMAIL_FROM) throw new Error("email_delivery_not_configured");
+  const action = purpose === "verify" ? "verify-email" : "password-reset";
+  const link = (env.APP_ORIGIN ?? "minhsegapnhau://auth-callback") + "/" + action + "?token=" + encodeURIComponent(token);
+  const text = "Mã liên kết bảo mật của bạn: " + token + "\n\nMở ứng dụng Mình Sẽ Gặp Nhau để tiếp tục. Liên kết hết hạn sau 30 phút.";
+  const html = "<p>Mã liên kết bảo mật của bạn:</p><p><strong>" + token + "</strong></p><p>Liên kết hết hạn sau 30 phút.</p>";
+  await env.EMAIL.send({ from: env.EMAIL_FROM, to, subject, text: text + "\n" + link, html });
+}
+
+async function bodyJson<T>(request: Request): Promise<T> {
+  const length = Number(request.headers.get("Content-Length") ?? 0);
+  if (length > 16 * 1024) throw new Error("request_too_large");
+  try { return await request.json<T>(); } catch { throw new Error("invalid_json"); }
+}
+
+function normalizeEmail(value?: string): string {
+  const email = String(value ?? "").trim().toLowerCase();
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("invalid_email");
+  return email;
+}
+
+function validatePassword(value?: string): string {
+  const password = String(value ?? "");
+  if (password.length < 8 || password.length > 128) throw new Error("invalid_password");
+  return password;
+}
+
+function validDate(value?: string): string | null {
+  if (!value || !Number.isFinite(Date.parse(value))) return null;
+  return new Date(value).toISOString();
+}
+
+function validDateOnly(value?: string): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(value + "T00:00:00.000Z");
+  return date.toISOString().slice(0, 10) === value ? value : null;
+}
+
+function validUUID(value?: string): string | null {
+  return value && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) ? value : null;
+}
+
+function randomToken(length: number): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(length));
+  return base64UrlBytes(bytes);
+}
+
+async function sha256(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function base64Url(value: string): string { return base64UrlBytes(new TextEncoder().encode(value)); }
+function base64UrlBytes(bytes: Uint8Array): string {
+  let binary = "";
+  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+function fromBase64Url(value: string): Uint8Array {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+function constantTimeEqual(left: string, right: string): boolean {
+  const a = new TextEncoder().encode(left);
+  const b = new TextEncoder().encode(right);
+  if (a.length !== b.length) return false;
+  let result = 0;
+  for (let index = 0; index < a.length; index++) result |= a[index] ^ b[index];
+  return result === 0;
+}
+function extensionFor(contentType: string): string {
+  return contentType === "image/png" ? ".png" : contentType === "image/webp" ? ".webp" : ".jpg";
+}
+function json(value: unknown, status = 200, headers?: HeadersInit): Response {
+  const result = new Headers(headers);
+  result.set("Content-Type", "application/json; charset=utf-8");
+  result.set("Cache-Control", "no-store");
+  return new Response(JSON.stringify(value), { status, headers: result });
+}
+function corsHeaders(request: Request): Headers {
+  const headers = new Headers();
+  const origin = request.headers.get("Origin");
+  if (origin && /^https:\/\/([a-z0-9-]+\.)?workers\.dev$/.test(origin)) headers.set("Access-Control-Allow-Origin", origin);
+  headers.set("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+  headers.set("Access-Control-Allow-Headers", "Authorization,Content-Type,X-Moment-Caption,X-Moment-Place,X-Location-Shared");
+  headers.set("Vary", "Origin");
+  return headers;
+}
+function publicError(message: string): string {
+  const allowed = new Set([
+    "authentication_required", "invalid_email", "invalid_password", "invalid_json",
+    "account_already_exists", "invalid_credentials", "email_not_verified", "account_disabled",
+    "email_delivery_not_configured", "email_delivery_failed", "request_too_large",
+    "invalid_identity_token", "invalid_identity_nonce", "apple_sign_in_not_configured",
+    "verification_token_required", "verification_token_invalid_or_expired",
+    "reset_token_required", "reset_token_invalid_or_expired"
+  ]);
+  return allowed.has(message) ? message : "request_failed";
+}
+function statusForError(message: string): number {
+  if (message === "authentication_required") return 401;
+  if (message === "invalid_email" || message === "invalid_password" || message === "invalid_json") return 400;
+  if (message === "email_delivery_not_configured" || message === "apple_sign_in_not_configured") return 503;
+  if (message === "email_delivery_failed") return 502;
+  if (message === "request_too_large") return 413;
+  return 400;
+}
