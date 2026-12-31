@@ -2,7 +2,7 @@
 
 - Project: Mình Sẽ Gặp Nhau
 - Project ID: MSGN-IOS
-- Run ID: MSGN-20261231-04
+- Run ID: MSGN-20261231-06
 - Status: PARTIAL
 - Repository: https://github.com/brontran97-cloud/minh-se-gap-nhau
 - Branch: feature/relationship-moments
@@ -39,25 +39,25 @@ A native iOS app for two partners with reunion countdown, relationship milestone
 - [x] Camera-first Moments source remains unchanged.
 
 ## Verification
-- [ ] GitHub Actions XcodeGen/build/XCTest run for the latest PR head must complete; the GitHub connector currently reports no workflow run for the latest connector-created commits.
+- [x] Previous CI run #116 passed XcodeGen, WidgetKit metadata validation, iOS Simulator build and XCTest for its then-current source head. A new CI run is required for the latest backend/cleanup changes.
 - [ ] Apple Sign In requires Apple Developer capability and Supabase Apple provider configuration.
 - [ ] Google OAuth requires Supabase provider configuration and redirect allow-list entry.
 - [ ] Email confirmation and password reset require a configured Supabase Auth project and callback allow-list.
-- [ ] Migrations 001–006 are source-only; SQL execution, Storage cleanup, worker retries and concurrent two-account tests have not been run against a live database.
+- [ ] Migrations 001–006 are source-only; the new CI job is being added to run Deno type-check and apply all migrations to a disposable local Supabase stack. Hosted Storage cleanup, retry and concurrent two-account tests remain unrun.
 - [ ] Custom scheme opens the app only when installed; universal HTTPS links are not configured.
 - [ ] Two real accounts and two physical devices have not been tested.
 
 ## Backend status
-- User previously declined creating a Supabase project. No Supabase URL or publishable key is configured.
-- All database migrations remain source-only and unapplied.
+- Supabase `list_projects` currently returns no projects for the connected account. No project URL or publishable key is configured.
+- All six migrations remain source-only and unapplied to a hosted project. Their canonical location is `backend/supabase/migrations/`.
 - Do not deploy backend or claim production authentication/pairing until the owner provisions and approves Supabase.
 
 ## Next actions
-1. Wait for the latest GitHub Actions run and fix all compile/test failures.
-2. Run CI for the latest head and review SQL migration lock ordering, cleanup worker authorization, active-member uniqueness and RLS.
-3. Provision/configure Supabase only with explicit owner approval; configure Apple and Google providers and redirect allow-list.
-4. Apply reviewed migrations and run two-account tests for invite, duplicate/reused/expired invite, third-member rejection, unlink and re-pair.
-5. Validate native Apple sign-in on a provisioned iOS device and test profile isolation after account switching.
+1. Verify the new CI backend job (Deno check and local Supabase migration reset) and iOS build/XCTest against the latest head.
+2. Provision/select an owner-approved Supabase project, then apply migrations 001–006 and deploy `process-couple-cleanup`.
+3. Configure a Vault-backed scheduled caller for orphaned cleanup jobs.
+4. Run hosted two-account tests for pairing, unlink, Storage partial failure/retry and upload/unlink concurrency.
+5. Validate Apple/Google providers and profile isolation on physical devices.
 
 ## Current behavior truth
 - UI and client-side auth/pairing source have been committed to the feature branch.
@@ -66,4 +66,6 @@ A native iOS app for two partners with reunion countdown, relationship milestone
 - Profiles are scoped by authenticated user ID on the remote database and by user ID in local cache.
 - Moments capture/review/feed remain local-only; partner delivery is not implemented.
 - No live backend mutation, Build, Publish or PR merge has been performed.
-- Unlink cleanup source is committed, but it is not live until migrations 001–006 and the Edge Function are deployed to an owner-approved Supabase project.
+- Unlink cleanup source is committed under `backend/supabase/`; user-owned jobs are persisted and reconciled, completed tombstones support lost-response retries, and the worker skips already-removed Storage objects.
+- Upload/unlink race is serialized with a couple-row lock shared by the Storage insert policy and the unlink transaction.
+- A local Supabase CI job now validates migrations and the Deno Edge Function; hosted deployment remains blocked because the connected account has no Supabase projects.
