@@ -1,0 +1,38 @@
+{
+  "project_id": "MSGN-IOS",
+  "run_id": "MSGN-20261231-01",
+  "tasks": [
+    {
+      "task_id": "MSGN-001",
+      "title": "Verify repository and establish project documentation",
+      "status": "DONE",
+      "depends_on": [],
+      "writes": ["README.md", ".gitignore", "docs/PRODUCT_BRIEF.md", "docs/ARCHITECTURE.md", "docs/MVP_ACCEPTANCE.md", "docs/DECISIONS.md", ".100x/STATE.md", ".100x/TASKS.json"],
+      "evidence": "GitHub repository metadata and file commits"
+    },
+    {
+      "task_id": "MSGN-002",
+      "title": "Create minimal SwiftUI app core slice",
+      "status": "READY",
+      "depends_on": ["MSGN-001"],
+      "writes": ["ios/project.yml", "ios/MinsSeGapNhau/App/MinsSeGapNhauApp.swift", "ios/MinsSeGapNhau/Features/Countdown/CountdownView.swift"],
+      "acceptance": "SwiftUI source and XcodeGen specification are present; native compilation remains NOT RUN until an Xcode environment is available."
+    },
+    {
+      "task_id": "MSGN-003",
+      "title": "Create Supabase migration and RLS baseline",
+      "status": "BACKLOG",
+      "depends_on": ["MSGN-002"],
+      "writes": ["backend/migrations/"],
+      "acceptance": "Pairing and plan/history transaction invariants are implemented and tested in Supabase."
+    },
+    {
+      "task_id": "MSGN-004",
+      "title": "Implement widget snapshot and WidgetKit extension",
+      "status": "BACKLOG",
+      "depends_on": ["MSGN-002", "MSGN-003"],
+      "writes": ["ios/MinsSeGapNhauWidgets/"],
+      "acceptance": "Widget target builds and reads confirmed snapshot from App Group."
+    }
+  ]
+}
