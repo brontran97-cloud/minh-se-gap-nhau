@@ -8,6 +8,7 @@ final class SupabaseBackend: ObservableObject {
         case localOnly
         case loading
         case signedOut
+        case passwordRecovery(UUID)
         case signedIn(UUID)
     }
 
