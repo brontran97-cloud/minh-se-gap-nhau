@@ -15,6 +15,7 @@ final class CloudflareBackend: ObservableObject {
     @Published private(set) var state: State
     @Published private(set) var isConfigured: Bool
     private var restoreTask: Task<Void, Never>?
+    private var pendingPasswordResetToken: String?
 
     init(bundle: Bundle = .main) {
         guard let configuration = CloudflareConfiguration.load(from: bundle) else {
@@ -81,10 +82,20 @@ final class CloudflareBackend: ObservableObject {
     func updatePassword(_ password: String) async throws {
         guard let client else { throw BackendError.notConfigured }
         guard BackendInputValidator.isValidPassword(password) else { throw BackendError.invalidPassword }
-        let _: UpdatedResponse = try await client.post(
-            "/v1/auth/password/update",
-            body: PasswordUpdateRequest(password: password)
-        )
+        if let token = pendingPasswordResetToken {
+            let _: UpdatedResponse = try await client.post(
+                "/v1/auth/password-reset/complete",
+                body: CompletePasswordResetRequest(token: token, password: password)
+            )
+            pendingPasswordResetToken = nil
+            await client.clearSession()
+            state = .signedOut
+        } else {
+            let _: UpdatedResponse = try await client.post(
+                "/v1/auth/password/update",
+                body: PasswordUpdateRequest(password: password)
+            )
+        }
     }
 
     func signInWithApple(idToken: String, nonce: String) async throws {
@@ -116,9 +127,8 @@ final class CloudflareBackend: ObservableObject {
                 } catch { state = .signedOut }
             }
         } else if values["mode"] == "recovery" || url.path.contains("password-reset") {
-            if let userID = currentUserID {
-                state = .passwordRecovery(userID)
-            }
+            pendingPasswordResetToken = values["token"]
+            state = .passwordRecovery(currentUserID ?? UUID())
         } else if let refreshToken = values["refresh_token"], let accessToken = values["access_token"] {
             Task {
                 let user = AuthSessionDecoder.user(from: accessToken)
@@ -156,6 +166,7 @@ private struct EmailPasswordRequest: Encodable {
 }
 private struct PasswordResetRequest: Encodable { let email: String }
 private struct PasswordUpdateRequest: Encodable { let password: String }
+private struct CompletePasswordResetRequest: Encodable { let token: String; let password: String }
 private struct AppleIdentityRequest: Encodable {
     let identityToken: String
     let nonce: String
