@@ -139,7 +139,7 @@ struct PairingView: View {
                 TextField("Dán mã ghép đôi", text: $inviteToken)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .font(AppTypography.body.monospaced())
+                    .font(.system(.body, design: .monospaced))
                     .padding(15)
                     .background(AppTheme.paper, in: RoundedRectangle(cornerRadius: 14))
                     .overlay {

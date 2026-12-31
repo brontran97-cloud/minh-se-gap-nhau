@@ -34,7 +34,7 @@ final class PairingTokenCodecTests: XCTestCase {
 
     func testMalformedTokensAreRejected() {
         XCTAssertThrowsError(try PairingTokenCodec.sha256Hash(for: "not-a-token"))
-        XCTAssertThrowsError(try PairingTokenCodec.sha256Hash(for: String(repeating: "A", count: 43)))
+        XCTAssertThrowsError(try PairingTokenCodec.sha256Hash(for: String(repeating: "!", count: 43)))
         XCTAssertThrowsError(try PairingTokenCodec.sha256Hash(for: ""))
     }
 }
