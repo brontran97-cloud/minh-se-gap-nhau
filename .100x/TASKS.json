@@ -26,7 +26,8 @@
         "Email/password sign-in, registration and reset flows compile",
         "Pair invite URL routes through signed-out state and resumes after authentication",
         "Account-specific profile cache compiles and remains isolated",
-        "Pairing migration passes SQL review"
+        "Pairing migration passes SQL review",
+        "Password recovery callback opens a dedicated password update screen"
       ],
       "evidence_required": [
         "Latest PR workflow run",
