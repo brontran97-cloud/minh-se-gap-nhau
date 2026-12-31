@@ -33,7 +33,14 @@ jobs:
             echo "Unexpected WidgetKit extension point: $EXTENSION_POINT"
             exit 1
           fi
+          WIDGET_BUNDLE_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$WIDGET_INFO_PLIST")"
+          WIDGET_SHORT_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$WIDGET_INFO_PLIST")"
+          if [ -z "$WIDGET_BUNDLE_VERSION" ] || [ -z "$WIDGET_SHORT_VERSION" ]; then
+            echo "WidgetKit bundle version metadata is incomplete."
+            exit 1
+          fi
           echo "Validated WidgetKit extension point: $EXTENSION_POINT"
+          echo "Validated WidgetKit version: $WIDGET_SHORT_VERSION ($WIDGET_BUNDLE_VERSION)"
 
       - name: Build for iOS Simulator
         run: |
