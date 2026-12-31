@@ -211,7 +211,9 @@ begin
   select rh.id
     into new_history_id
   from public.relationship_history rh
-  where rh.operation_id = p_operation_id;
+  where rh.operation_id = p_operation_id
+    and rh.couple_id = caller_couple_id
+    and rh.actor_user_id = caller_id;
 
   if new_history_id is not null then
     return new_history_id;
