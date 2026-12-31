@@ -433,7 +433,7 @@ async function getHistory(env: Env, user: AuthUser): Promise<Response> {
   const items = [
     ...(reunion.results ?? []).map((r: Record<string, unknown>) => ({ ...r, type: "reunion" })),
     ...(relationship.results ?? []).map((r: Record<string, unknown>) => ({ ...r, type: "relationship" }))
-  ].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  ].sort((a, b) => String((b as Record<string, unknown>).created_at).localeCompare(String((a as Record<string, unknown>).created_at)));
   return json({ history: items.slice(0, 100) });
 }
 
@@ -658,7 +658,7 @@ async function verifyIdentityToken(token: string, provider: "apple" | "google", 
   if (header.alg !== expectedAlg || !header.kid || claims.iss !== issuer) throw new Error("invalid_identity_token");
   const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
   if (!audiences.includes(audience) || Number(claims.exp) <= Date.now() / 1000) throw new Error("invalid_identity_token");
-  const jwks = await fetch(jwksURL, { cf: { cacheTtl: 3600, cacheEverything: true } } as RequestInit).then((r) => r.json<{ keys: JsonWebKey[] }>());
+  const jwks = await fetch(jwksURL, { cf: { cacheTtl: 3600, cacheEverything: true } } as RequestInit).then((r) => r.json<{ keys: Array<JsonWebKey & { kid?: string }> }>());
   const jwk = jwks.keys.find((item) => item.kid === header.kid);
   if (!jwk) throw new Error("invalid_identity_token");
   const algorithm = provider === "apple"
