@@ -64,6 +64,7 @@ struct RelationshipMilestonesView: View {
             Text("Từng ngày bên nhau")
                 .font(AppTypography.pageTitle)
                 .foregroundStyle(AppTheme.charcoal)
+                .accessibilityAddTraits(.isHeader)
 
             Text("Những cột mốc nhỏ trên hành trình của hai người.")
                 .font(AppTypography.secondary)
