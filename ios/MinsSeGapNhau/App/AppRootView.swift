@@ -5,7 +5,7 @@ struct AppRootView: View {
     @EnvironmentObject private var linkRouter: AppLinkRouter
 
     var body: some View {
-        Group {
+        ZStack {
             if !backend.isConfigured {
                 AppTabView()
             } else {
