@@ -1,33 +1,45 @@
 # Mình Sẽ Gặp Nhau
 
-A private-by-design space for two people in a long-distance relationship to plan their next reunion and keep the countdown in sync.
+A private-by-design space for exactly two people in a long-distance relationship: plan the next reunion, count how long the relationship has lasted, celebrate monthly/yearly milestones and share private photo moments.
 
 ## Product direction
 
 - Native iOS app built with SwiftUI.
-- Shared couple space for exactly two paired accounts.
-- One active reunion date/time, synchronized between both partners.
-- Countdown in the app and iOS home-screen / Lock Screen widgets.
-- Auditable rescheduling history: who changed the date, when, and from/to values.
-- Mature **Romantic Luxury 2026** visual direction: warm ivory, burgundy, dusty rose, and charcoal brown.
+- Exactly two paired accounts in one private couple space.
+- One shared next-reunion date/time and synchronized countdown.
+- Relationship duration in calendar years, months, days and total days.
+- Monthly and yearly anniversary milestones with optional reminders.
+- Private one-photo moments with an optional caption and per-post place sharing.
+- Combined couple avatar built from both partners' real profile photos.
+- Home-screen and Lock Screen widgets; refresh follows WidgetKit scheduling and is not promised every second.
+- Mature Romantic Luxury 2026 direction: warm ivory, muted plum/burgundy, dusty rose, sage and midnight plum.
 
 ## MVP scope
 
-1. Pair two accounts using an invite code or QR code.
-2. Set one shared reunion date and time.
-3. Synchronize changes between both members.
-4. Show a live countdown in the foreground app.
-5. Provide WidgetKit widgets for both iPhones.
-6. Keep a rescheduling history.
+1. Pair two accounts using a one-time invite code or QR.
+2. Set and synchronize one shared reunion date/time.
+3. Count down in the foreground app and show a widget snapshot on both iPhones.
+4. Set one shared relationship start date and display years/months/days plus total days.
+5. Show monthly and yearly anniversaries, including month-end and leap-year handling.
+6. Capture one photo or select one from the library, add an optional caption and optionally share a place label with the paired partner.
+7. Keep a private chronological moments feed for the two paired accounts.
+8. Record who changed the reunion date or relationship start date and when.
 
-Out of scope for MVP: chat, photo albums, memories, scheduled letters, social feed, payments, and multi-couple groups.
+Out of scope for MVP: chat, public social feed, public profiles, multi-album photo management, video posts, scheduled letters, background/live location tracking, public maps, payments, ads, and multi-couple groups.
+
+## Privacy and safety
+
+- Location is opt-in for an individual photo only; no background tracking or location history.
+- Photo media is private and accessible only to the two authenticated couple members.
+- Remove embedded EXIF location metadata unless the user intentionally attaches a location to that specific post.
+- Never trust a couple ID supplied by the client as proof of access; enforce membership in the backend and storage policies.
 
 ## Architecture
 
-- iOS: SwiftUI + WidgetKit + App Groups.
-- Backend: Supabase Auth, PostgreSQL, Realtime, and Row Level Security.
-- Notifications: APNs (only when required by a user-facing event).
-- Store instants in UTC; retain the IANA timezone identifier and local-time context for display/audit.
+- iOS: SwiftUI + AVFoundation + PhotosUI + WidgetKit + App Groups.
+- Backend: Supabase Auth, PostgreSQL, Realtime, Row Level Security and private Storage.
+- Notifications: APNs for explicit partner activity and optional milestone reminders.
+- Store event timestamps in UTC with IANA timezone context. Store the relationship start as a date-only value in the couple's agreed calendar timezone.
 
 ## Repository layout
 
@@ -40,6 +52,8 @@ ios/
       Couple/
       Reunion/
       History/
+      Relationship/
+      Moments/
     Shared/
     Services/
   MinsSeGapNhauWidgets/
@@ -51,9 +65,9 @@ docs/
 
 ## Status
 
-The repository is initialized with the product brief, architecture decisions, acceptance criteria, and a minimal SwiftUI core slice. Native build and device verification require an Apple/Xcode environment and are not claimed as passed.
+This repository contains the original SwiftUI countdown core and backend MVP baseline. The relationship/moments feature branch adds native UI groundwork and updated architecture specifications. Supabase resources, native build, camera permission flow, two-account synchronization and physical-device verification must be completed and tested before these features are considered production-ready.
 
 ## Language convention
 
 - User-facing product: Vietnamese.
-- Source code, identifiers, folder names, and technical documentation: English.
+- Source code, identifiers, folder names and technical documentation: English.
