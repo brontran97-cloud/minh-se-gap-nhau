@@ -99,7 +99,7 @@ export default {
   },
 
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(processCleanupJobs(env, 10));
+    ctx.waitUntil(Promise.all([processCleanupJobs(env, 10), pruneExpiredAuthData(env)]).then(() => undefined));
   }
 };
 
@@ -266,7 +266,7 @@ async function googleOAuthCallback(url: URL, env: Env): Promise<Response> {
     })
   });
   if (!tokenResponse.ok) return fail("google_token_exchange_failed");
-  const tokens = await tokenResponse.json<{ id_token?: string }>();
+  const tokens = await tokenResponse.json() as { id_token?: string };
   if (!tokens.id_token) return fail("google_identity_token_missing");
 
   const claims = await verifyIdentityToken(tokens.id_token, "google", env.GOOGLE_CLIENT_ID);
@@ -677,6 +677,17 @@ async function retryCleanup(env: Env, user: AuthUser): Promise<Response> {
   let complete = true;
   for (const job of jobs.results ?? []) complete = (await processCleanupJob(env, job.id)) && complete;
   return json({ cleanup_complete: complete });
+}
+
+async function pruneExpiredAuthData(env: Env): Promise<void> {
+  const now = new Date().toISOString();
+  const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM oauth_states WHERE expires_at<? OR consumed_at<?").bind(now, old),
+    env.DB.prepare("DELETE FROM oauth_codes WHERE expires_at<? OR consumed_at<?").bind(now, old),
+    env.DB.prepare("DELETE FROM email_tokens WHERE expires_at<? OR consumed_at<?").bind(now, old),
+    env.DB.prepare("DELETE FROM sessions WHERE expires_at<? OR revoked_at<?").bind(now, old)
+  ]);
 }
 
 async function processCleanupJobs(env: Env, limit: number): Promise<void> {
