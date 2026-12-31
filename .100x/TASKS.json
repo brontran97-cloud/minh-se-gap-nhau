@@ -175,7 +175,7 @@
       "acceptance_criteria": [
         "Unlink transaction locks the couple row, rechecks active membership and enqueues cleanup before deleting shared rows",
         "All shared Moments, reunion, relationship and invitation data is deleted and the couple row is removed",
-        "Couple-scoped Storage uploads serialize against unlink so no new object can appear after object enumeration",
+        "Couple-scoped The Storage policy and final object-write trigger serialize uploads against unlink so no new object can appear after object enumeration",
         "Only the requesting account or a trusted secret-key scheduler can claim cleanup jobs",
         "Storage retry lists existing objects before removal and handles partial deletion safely",
         "Cleanup job IDs survive app restarts and are reconciled after a lost unlink RPC response",
