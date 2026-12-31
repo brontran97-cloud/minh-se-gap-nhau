@@ -3,25 +3,32 @@ import SwiftUI
 import UIKit
 
 private struct LocalMoment: Identifiable {
-    let id = UUID()
-    let image: UIImage
+    let id: UUID
+    let authorUserID: UUID
+    let authorName: String
+    let imageData: Data
     let caption: String
     let place: String?
-    let createdAt = Date.now
+    let createdAt: Date
 }
 
 struct MomentsView: View {
+    @EnvironmentObject private var backend: SupabaseBackend
     @StateObject private var camera = LiveCameraModel()
     @StateObject private var placeProvider = OneShotLocationProvider()
-    @AppStorage(LocalProfileStorage.displayNameKey) private var profileDisplayName = ""
+    @State private var profileDisplayName = ""
     @State private var profileAvatarImage: UIImage?
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var capturedImage: UIImage?
     @State private var caption = ""
     @State private var sharesPlace = false
     @State private var isFeedPresented = false
+    @State private var isSending = false
+    @State private var isLoadingFeed = false
     @State private var statusMessage: String?
+    @State private var feedError: String?
     @State private var moments: [LocalMoment] = []
+    @State private var realtimeSubscription: SharedRealtimeSubscription?
 
     var body: some View {
         NavigationStack {
@@ -37,12 +44,20 @@ struct MomentsView: View {
             .sheet(isPresented: $isFeedPresented) {
                 feedSheet
             }
-            .onAppear {
-                profileAvatarImage = LocalProfileStorage.loadAvatar()
+            .task(id: backend.currentUserID) {
+                let userID = backend.currentUserID
+                profileDisplayName = UserDefaults.standard.string(forKey: LocalProfileStorage.displayNameKey(for: userID)) ?? ""
+                profileAvatarImage = LocalProfileStorage.loadAvatar(for: userID)
+                await loadSharedMoments()
+                await startRealtimeUpdates()
                 camera.start()
             }
             .onDisappear {
                 camera.stop()
+                Task {
+                    await realtimeSubscription?.cancel()
+                    realtimeSubscription = nil
+                }
             }
             .onChange(of: selectedPhotoItem) { _, item in
                 guard let item else { return }
@@ -80,6 +95,44 @@ struct MomentsView: View {
 
     private var currentProfileName: String {
         LocalProfileStorage.normalizedDisplayName(profileDisplayName) ?? "Bạn"
+    }
+
+    private var sharedRepository: SupabaseSharedSpaceRepository? {
+        guard backend.currentUserID != nil, let client = backend.client else { return nil }
+        return SupabaseSharedSpaceRepository(client: client)
+    }
+
+    @MainActor
+    private func loadSharedMoments() async {
+        guard let repository = sharedRepository else {
+            moments = []
+            feedError = backend.isConfigured ? "Đăng nhập để xem khoảnh khắc đã đồng bộ." : "Máy chủ chưa được cấu hình. Ảnh chưa thể đồng bộ."
+            return
+        }
+        isLoadingFeed = true
+        defer { isLoadingFeed = false }
+        do {
+            moments = try await repository.fetchMoments().map {
+                LocalMoment(id: $0.id, authorUserID: $0.authorUserID, authorName: $0.authorName,
+                            imageData: $0.imageData, caption: $0.caption, place: $0.placeLabel, createdAt: $0.createdAt)
+            }
+            feedError = nil
+        } catch {
+            feedError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func startRealtimeUpdates() async {
+        guard let repository = sharedRepository else { return }
+        do {
+            let coupleID = try await repository.activeCoupleID()
+            realtimeSubscription = try await repository.subscribeToChanges(coupleID: coupleID) {
+                Task { await loadSharedMoments() }
+            }
+        } catch {
+            // Manual refresh remains available when realtime is unavailable.
+        }
     }
 
     private var liveCamera: some View {
@@ -338,13 +391,17 @@ struct MomentsView: View {
                         .background(.white.opacity(0.18), in: Capsule())
 
                         Button(action: sendMoment) {
-                            Label("Gửi ảnh", systemImage: "paperplane.fill")
-                                .font(AppTypography.secondary.weight(.semibold))
-                                .foregroundStyle(AppTheme.charcoal)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 15)
-                                .background(.white, in: Capsule())
+                            Group {
+                                if isSending { ProgressView().tint(AppTheme.charcoal) }
+                                else { Label("Gửi ảnh", systemImage: "paperplane.fill") }
+                            }
+                            .font(AppTypography.secondary.weight(.semibold))
+                            .foregroundStyle(AppTheme.charcoal)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 15)
+                            .background(.white, in: Capsule())
                         }
+                        .disabled(isSending)
                     }
                 }
             }
@@ -360,27 +417,23 @@ struct MomentsView: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 14) {
-                    if moments.isEmpty {
-                        ContentUnavailableView(
-                            "Chưa có ảnh nào",
-                            systemImage: "photo.on.rectangle.angled",
-                            description: Text("Những khoảnh khắc hai người gửi cho nhau sẽ xuất hiện tại đây.")
-                        )
-                        .padding(.top, 56)
+                    if isLoadingFeed && moments.isEmpty {
+                        ProgressView("Đang tải khoảnh khắc…").tint(AppTheme.burgundy).padding(.top, 56)
+                    } else if moments.isEmpty {
+                        ContentUnavailableView("Chưa có ảnh nào", systemImage: "photo.on.rectangle.angled",
+                            description: Text(feedError ?? "Những khoảnh khắc hai người gửi cho nhau sẽ xuất hiện tại đây."))
+                            .padding(.top, 56)
                     } else {
-                        ForEach(moments) { moment in
-                            momentCard(moment)
-                        }
+                        ForEach(moments) { moment in momentCard(moment) }
                     }
-
-                    Label(
-                        "Bản thử nghiệm hiện lưu ảnh trên thiết bị này; chưa đồng bộ sang điện thoại người kia.",
-                        systemImage: "info.circle"
-                    )
-                    .font(AppTypography.caption)
-                    .foregroundStyle(AppTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 8)
+                    if let feedError, !moments.isEmpty {
+                        Text(feedError).font(AppTypography.caption).foregroundStyle(.red).multilineTextAlignment(.center)
+                    }
+                    Button { Task { await loadSharedMoments() } } label: {
+                        Label("Làm mới", systemImage: "arrow.clockwise")
+                            .font(AppTypography.caption.weight(.semibold)).foregroundStyle(AppTheme.burgundy)
+                    }
+                    .disabled(isLoadingFeed).padding(.top, 8)
                 }
                 .padding(18)
             }
@@ -389,10 +442,7 @@ struct MomentsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Đóng") {
-                        isFeedPresented = false
-                    }
-                    .foregroundStyle(AppTheme.burgundy)
+                    Button("Đóng") { isFeedPresented = false }.foregroundStyle(AppTheme.burgundy)
                 }
             }
         }
@@ -403,50 +453,33 @@ struct MomentsView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
                 ProfileAvatarView(
-                    image: profileAvatarImage,
-                    displayName: currentProfileName,
-                    size: 32
+                    image: moment.authorUserID == backend.currentUserID ? profileAvatarImage : nil,
+                    displayName: moment.authorName, size: 32
                 )
-
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(currentProfileName)
-                        .font(AppTypography.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.charcoal)
+                    Text(moment.authorName).font(AppTypography.caption.weight(.semibold)).foregroundStyle(AppTheme.charcoal)
                     Text(moment.createdAt.formatted(date: .abbreviated, time: .shortened))
-                        .font(AppTypography.caption)
-                        .foregroundStyle(AppTheme.muted)
+                        .font(AppTypography.caption).foregroundStyle(AppTheme.muted)
                 }
-
                 Spacer()
-
-                Image(systemName: "heart")
-                    .foregroundStyle(AppTheme.dustyRose)
+                Image(systemName: "heart").foregroundStyle(AppTheme.dustyRose)
             }
             .padding(13)
-
-            Image(uiImage: moment.image)
-                .resizable()
-                .scaledToFill()
-                .frame(maxWidth: .infinity)
-                .frame(height: 300)
-                .clipped()
-
+            if let image = UIImage(data: moment.imageData) {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(maxWidth: .infinity).frame(height: 300).clipped()
+            }
             if !moment.caption.isEmpty || moment.place != nil {
                 VStack(alignment: .leading, spacing: 7) {
                     if !moment.caption.isEmpty {
-                        Text(moment.caption)
-                            .font(AppTypography.secondary)
-                            .foregroundStyle(AppTheme.charcoal)
+                        Text(moment.caption).font(AppTypography.secondary).foregroundStyle(AppTheme.charcoal)
                     }
-
                     if let place = moment.place, !place.isEmpty {
                         Label(place, systemImage: "mappin.and.ellipse")
-                            .font(AppTypography.caption)
-                            .foregroundStyle(AppTheme.muted)
+                            .font(AppTypography.caption).foregroundStyle(AppTheme.muted)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(13)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(13)
             }
         }
         .background(AppTheme.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -463,25 +496,31 @@ struct MomentsView: View {
     }
 
     private func sendMoment() {
-        guard let capturedImage else { return }
+        guard let capturedImage, !isSending else { return }
+        guard let repository = sharedRepository else {
+            statusMessage = "Cần đăng nhập và cấu hình máy chủ trước khi gửi khoảnh khắc."
+            return
+        }
         let trimmedPlace = placeProvider.placeLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         let place = sharesPlace && !trimmedPlace.isEmpty ? trimmedPlace : nil
-
-        moments.insert(
-            LocalMoment(
-                image: capturedImage,
-                caption: caption.trimmingCharacters(in: .whitespacesAndNewlines),
-                place: place
-            ),
-            at: 0
-        )
-
-        self.capturedImage = nil
-        selectedPhotoItem = nil
-        caption = ""
-        sharesPlace = false
-        placeProvider.clear()
-        statusMessage = "Đã lưu bản xem trước trên thiết bị này."
-        camera.start()
+        isSending = true
+        statusMessage = "Đang gửi khoảnh khắc…"
+        Task { @MainActor in
+            defer { isSending = false }
+            do {
+                try await repository.publishMoment(image: capturedImage, caption: caption,
+                    placeLabel: place, locationShared: sharesPlace)
+                self.capturedImage = nil
+                selectedPhotoItem = nil
+                caption = ""
+                sharesPlace = false
+                placeProvider.clear()
+                statusMessage = "Đã gửi khoảnh khắc cho người thương."
+                await loadSharedMoments()
+                camera.start()
+            } catch {
+                statusMessage = "Chưa gửi được ảnh: \(error.localizedDescription)"
+            }
+        }
     }
 }

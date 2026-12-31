@@ -1,15 +1,58 @@
 import SwiftUI
 
 struct CountdownView: View {
+    @EnvironmentObject private var backend: SupabaseBackend
     @State private var isDatePickerPresented = false
-    @State private var selectedDate = Calendar.current.date(
-        byAdding: .day,
-        value: 30,
-        to: .now
-    ) ?? .now
-    @State private var localDraftDate: Date?
+    @State private var selectedDate = Calendar.current.date(byAdding: .day, value: 30, to: .now) ?? .now
+    @State private var remoteDate: Date?
+    @State private var isSaving = false
+    @State private var saveError: String?
+    @State private var realtimeSubscription: SharedRealtimeSubscription?
 
-    private var activeDate: Date? { localDraftDate }
+    private var activeDate: Date? { remoteDate }
+    private var sharedRepository: SupabaseSharedSpaceRepository? {
+        guard backend.currentUserID != nil, let client = backend.client else { return nil }
+        return SupabaseSharedSpaceRepository(client: client)
+    }
+
+    @MainActor
+    private func loadSharedDate() async {
+        guard let repository = sharedRepository else {
+            remoteDate = nil
+            saveError = backend.isConfigured ? "Đăng nhập để đồng bộ ngày gặp lại." : "Máy chủ chưa được cấu hình."
+            return
+        }
+        do {
+            remoteDate = try await repository.fetchReunionDate()
+            if let remoteDate { selectedDate = remoteDate; WidgetSnapshotStore.saveConfirmedReunionDate(remoteDate) }
+            else { WidgetSnapshotStore.clearReunionDate() }
+            saveError = nil
+            if realtimeSubscription == nil {
+                let coupleID = try await repository.activeCoupleID()
+                realtimeSubscription = try await repository.subscribeToChanges(coupleID: coupleID) {
+                    Task { await loadSharedDate() }
+                }
+            }
+        } catch { saveError = error.localizedDescription }
+    }
+
+    @MainActor
+    private func saveSharedDate() async {
+        guard let repository = sharedRepository else {
+            saveError = "Cần đăng nhập và cấu hình máy chủ để lưu ngày gặp lại."
+            return
+        }
+        guard selectedDate > .now else { saveError = "Ngày gặp lại phải ở tương lai."; return }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await repository.saveReunionDate(selectedDate)
+            remoteDate = selectedDate
+            WidgetSnapshotStore.saveConfirmedReunionDate(selectedDate)
+            saveError = nil
+            isDatePickerPresented = false
+        } catch { saveError = error.localizedDescription }
+    }
 
     var body: some View {
         ZStack {
@@ -52,6 +95,10 @@ struct CountdownView: View {
                     .buttonStyle(.plain)
                     .padding(.horizontal, 8)
 
+                    if let saveError {
+                        Text(saveError).font(AppTypography.caption).foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
+                    }
                     Text("Hai người, một ngày hẹn.")
                         .font(AppTypography.secondary.weight(.medium))
                         .italic()
@@ -64,6 +111,10 @@ struct CountdownView: View {
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity)
             }
+        }
+        .task(id: backend.currentUserID) { await loadSharedDate() }
+        .onDisappear {
+            Task { await realtimeSubscription?.cancel(); realtimeSubscription = nil }
         }
         .sheet(isPresented: $isDatePickerPresented) {
             datePickerSheet
@@ -187,10 +238,12 @@ struct CountdownView: View {
                 .datePickerStyle(.graphical)
                 .tint(AppTheme.burgundy)
 
-                Text("Ngày này hiện chỉ là bản nháp trong phiên ứng dụng. Đồng bộ giữa hai người sẽ được nối ở bước backend.")
-                    .font(AppTypography.secondary)
-                    .foregroundStyle(AppTheme.muted)
-                    .multilineTextAlignment(.center)
+                if let saveError {
+                    Text(saveError).font(AppTypography.caption).foregroundStyle(.red).multilineTextAlignment(.center)
+                } else {
+                    Text("Ngày hẹn được lưu chung và tự đồng bộ trên thiết bị của cả hai.")
+                        .font(AppTypography.secondary).foregroundStyle(AppTheme.muted).multilineTextAlignment(.center)
+                }
             }
             .padding(22)
             .background(AppTheme.ivory.ignoresSafeArea())
@@ -200,12 +253,14 @@ struct CountdownView: View {
                         .tint(AppTheme.burgundy)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Lưu tạm") {
-                        localDraftDate = selectedDate
-                        isDatePickerPresented = false
+                    Button {
+                        Task { await saveSharedDate() }
+                    } label: {
+                        if isSaving { ProgressView().tint(AppTheme.burgundy) }
+                        else { Text("Lưu và đồng bộ").fontWeight(.semibold) }
                     }
-                    .fontWeight(.semibold)
                     .tint(AppTheme.burgundy)
+                    .disabled(isSaving)
                 }
             }
         }

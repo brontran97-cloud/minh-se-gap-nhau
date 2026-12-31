@@ -1,9 +1,54 @@
 import SwiftUI
 
 struct RelationshipMilestonesView: View {
-    @AppStorage("relationshipStartDateISO") private var relationshipStartDateISO = ""
+    @EnvironmentObject private var backend: SupabaseBackend
+    @State private var relationshipStartDateISO = ""
     @State private var selectedDate = Date.now
     @State private var isDatePickerPresented = false
+    @State private var isSaving = false
+    @State private var saveError: String?
+    @State private var realtimeSubscription: SharedRealtimeSubscription?
+
+    private var sharedRepository: SupabaseSharedSpaceRepository? {
+        guard backend.currentUserID != nil, let client = backend.client else { return nil }
+        return SupabaseSharedSpaceRepository(client: client)
+    }
+
+    @MainActor
+    private func loadSharedRelationshipDate() async {
+        guard let repository = sharedRepository else {
+            relationshipStartDateISO = ""
+            saveError = backend.isConfigured ? "Đăng nhập để đồng bộ ngày bắt đầu yêu." : "Máy chủ chưa được cấu hình."
+            return
+        }
+        do {
+            relationshipStartDateISO = try await repository.fetchRelationshipStartDate() ?? ""
+            saveError = nil
+            if realtimeSubscription == nil {
+                let coupleID = try await repository.activeCoupleID()
+                realtimeSubscription = try await repository.subscribeToChanges(coupleID: coupleID) {
+                    Task { await loadSharedRelationshipDate() }
+                }
+            }
+        } catch { saveError = error.localizedDescription }
+    }
+
+    @MainActor
+    private func saveSharedRelationshipDate() async {
+        guard let repository = sharedRepository else {
+            saveError = "Cần đăng nhập và cấu hình máy chủ để lưu ngày yêu."
+            return
+        }
+        let isoDate = RelationshipDateCalculator.isoDate(from: selectedDate)
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await repository.saveRelationshipStartDate(isoDate)
+            relationshipStartDateISO = isoDate
+            saveError = nil
+            isDatePickerPresented = false
+        } catch { saveError = error.localizedDescription }
+    }
 
     var body: some View {
         NavigationStack {
@@ -23,11 +68,14 @@ struct RelationshipMilestonesView: View {
                         }
                     }
 
-                    Text("Ngày bắt đầu hiện lưu trên thiết bị này. Đồng bộ giữa hai người sẽ được nối khi backend được triển khai.")
-                        .font(AppTypography.secondary)
-                        .foregroundStyle(AppTheme.muted)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 10)
+                    if let saveError {
+                        Text(saveError).font(AppTypography.caption).foregroundStyle(.red)
+                            .multilineTextAlignment(.center).padding(.horizontal, 10)
+                    } else {
+                        Text("Ngày bắt đầu yêu được lưu chung và đồng bộ trên thiết bị của cả hai.")
+                            .font(AppTypography.secondary).foregroundStyle(AppTheme.muted)
+                            .multilineTextAlignment(.center).padding(.horizontal, 10)
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 18)
@@ -36,6 +84,10 @@ struct RelationshipMilestonesView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(AppTheme.ivory.ignoresSafeArea())
+            .task(id: backend.currentUserID) { await loadSharedRelationshipDate() }
+            .onDisappear {
+                Task { await realtimeSubscription?.cancel(); realtimeSubscription = nil }
+            }
             .navigationTitle("Kỷ niệm")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -259,12 +311,14 @@ struct RelationshipMilestonesView: View {
                         .tint(AppTheme.burgundy)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Lưu") {
-                        relationshipStartDateISO = RelationshipDateCalculator.isoDate(from: selectedDate)
-                        isDatePickerPresented = false
+                    Button {
+                        Task { await saveSharedRelationshipDate() }
+                    } label: {
+                        if isSaving { ProgressView().tint(AppTheme.burgundy) }
+                        else { Text("Lưu và đồng bộ").fontWeight(.semibold) }
                     }
-                    .fontWeight(.semibold)
                     .tint(AppTheme.burgundy)
+                    .disabled(isSaving)
                 }
             }
         }
