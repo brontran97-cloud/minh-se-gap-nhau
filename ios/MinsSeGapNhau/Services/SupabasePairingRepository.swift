@@ -123,8 +123,18 @@ final class SupabasePairingRepository {
         return coupleID
     }
 
-    func endCurrentCouple() async throws {
+    func endCurrentCouple() async throws -> Bool {
         let _: UUID = try await client.rpc("end_couple").execute().value
+        return await processPendingCleanup()
+    }
+
+    func processPendingCleanup() async -> Bool {
+        do {
+            let response = try await client.functions.invoke("process-couple-cleanup")
+            return response.status == 200
+        } catch {
+            return false
+        }
     }
 
     private static func iso8601String(from date: Date) -> String {
