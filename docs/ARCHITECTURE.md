@@ -25,6 +25,15 @@ The product is a native iOS app implemented in SwiftUI, with a WidgetKit extensi
 - Private Supabase Storage bucket: couple-scoped media objects.
 - SQL functions / transactions: atomic pairing, plan update + history append, relationship-date update + history append and membership validation.
 
+## Typography and content semantics
+
+- Native app font roles live in `ios/MinsSeGapNhau/Shared/AppTypography.swift`.
+- Use semantic SwiftUI text styles so Dynamic Type and accessibility settings can enlarge text.
+- Use a serif face for display/page/section headings and the system sans-serif for body text, controls and metadata.
+- Keep small labels and timestamps subordinate, but do not reduce essential reading copy to decorative microtext.
+- The web prototype uses Fraunces + DM Sans and a shared CSS type scale. Its pages have a semantic H1/H2/H3 hierarchy, page title, description and social-share metadata.
+- SEO metadata is meaningful only for the web surface. Native app discovery is handled separately through App Store metadata (ASO).
+
 ## Data model
 
 ### couples, couple_members, invitations
