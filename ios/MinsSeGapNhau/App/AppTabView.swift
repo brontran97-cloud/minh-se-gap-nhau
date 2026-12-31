@@ -1,4 +1,6 @@
+import PhotosUI
 import SwiftUI
+import UIKit
 
 struct AppTabView: View {
     private enum Tab: Hashable {
@@ -52,44 +54,239 @@ private struct HistoryPreviewView: View {
 }
 
 private struct CoupleProfilePreviewView: View {
+    @AppStorage(LocalProfileStorage.displayNameKey) private var displayName = ""
+    @State private var avatarImage: UIImage?
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var draftName = ""
+    @State private var isEditorPresented = false
+    @State private var saveError: String?
+
+    private var visibleName: String {
+        LocalProfileStorage.normalizedDisplayName(displayName) ?? "Tên của bạn"
+    }
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 18) {
-                HStack(spacing: -12) {
-                    avatar("B", color: AppTheme.burgundy)
-                    avatar("M", color: AppTheme.dustyRose)
-                }
-                .padding(.top, 28)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 22) {
+                    VStack(spacing: 13) {
+                        ProfileAvatarView(
+                            image: avatarImage,
+                            displayName: visibleName,
+                            size: 112
+                        )
 
-                Text("Không gian của hai người")
-                    .font(.system(size: 23, weight: .regular, design: .serif))
-                    .foregroundStyle(AppTheme.charcoal)
+                        Text(visibleName)
+                            .font(AppTypography.pageTitle)
+                            .foregroundStyle(AppTheme.charcoal)
+                            .accessibilityAddTraits(.isHeader)
 
-                Text("Hồ sơ, mã mời và ảnh đại diện sẽ được đồng bộ sau khi ghép đôi.")
-                    .font(.footnote)
+                        Text("HỒ SƠ CÁ NHÂN")
+                            .font(AppTypography.label)
+                            .tracking(1.7)
+                            .foregroundStyle(AppTheme.dustyRose)
+                    }
+                    .padding(.top, 30)
+
+                    Button {
+                        draftName = displayName
+                        saveError = nil
+                        isEditorPresented = true
+                    } label: {
+                        Label("Chỉnh sửa thông tin", systemImage: "pencil")
+                            .font(AppTypography.body.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .background(AppTheme.burgundy, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 8)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("Thông tin của bạn", systemImage: "person.crop.circle")
+                            .font(AppTypography.cardTitle)
+                            .foregroundStyle(AppTheme.charcoal)
+
+                        HStack {
+                            Text("Tên hiển thị")
+                                .font(AppTypography.secondary)
+                                .foregroundStyle(AppTheme.muted)
+                            Spacer()
+                            Text(visibleName)
+                                .font(AppTypography.secondary.weight(.medium))
+                                .foregroundStyle(AppTheme.charcoal)
+                        }
+
+                        Divider()
+                            .overlay(AppTheme.border)
+
+                        HStack {
+                            Text("Ảnh đại diện")
+                                .font(AppTypography.secondary)
+                                .foregroundStyle(AppTheme.muted)
+                            Spacer()
+                            Text(avatarImage == nil ? "Chưa thiết lập" : "Đã thiết lập")
+                                .font(AppTypography.secondary.weight(.medium))
+                                .foregroundStyle(AppTheme.charcoal)
+                        }
+                    }
+                    .padding(18)
+                    .background(AppTheme.paper, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .stroke(AppTheme.border, lineWidth: 0.8)
+                    }
+
+                    Label(
+                        "Hồ sơ hiện được lưu trên iPhone này. Đồng bộ với người kia sẽ được bổ sung khi kết nối tài khoản.",
+                        systemImage: "info.circle"
+                    )
+                    .font(AppTypography.caption)
                     .foregroundStyle(AppTheme.muted)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
 
-                Label("Chỉ hai thành viên", systemImage: "lock.shield")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.burgundy)
-                    .padding(.top, 8)
-
-                Spacer()
+                    Spacer(minLength: 24)
+                }
+                .padding(.horizontal, 22)
+                .padding(.bottom, 30)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppTheme.ivory.ignoresSafeArea())
             .navigationTitle("Chúng mình")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                avatarImage = LocalProfileStorage.loadAvatar()
+            }
+            .onChange(of: selectedPhotoItem) { _, item in
+                guard let item else { return }
+                Task { @MainActor in
+                    do {
+                        guard let data = try await item.loadTransferable(type: Data.self),
+                              let image = UIImage(data: data) else {
+                            saveError = "Không thể mở ảnh này. Vui lòng chọn ảnh khác."
+                            return
+                        }
+                        try LocalProfileStorage.saveAvatar(image)
+                        avatarImage = LocalProfileStorage.loadAvatar()
+                        saveError = nil
+                    } catch {
+                        saveError = error.localizedDescription
+                    }
+                }
+            }
+            .sheet(isPresented: $isEditorPresented) {
+                profileEditor
+            }
         }
     }
 
-    private func avatar(_ title: String, color: Color) -> some View {
-        Text(title)
-            .font(.system(size: 27, weight: .medium, design: .serif))
-            .foregroundStyle(.white)
-            .frame(width: 84, height: 84)
-            .background(color, in: Circle())
-            .overlay(Circle().stroke(AppTheme.paper, lineWidth: 4))
+    private var profileEditor: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 22) {
+                    ProfileAvatarView(
+                        image: avatarImage,
+                        displayName: draftName,
+                        size: 112
+                    )
+                    .padding(.top, 18)
+
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        Label(
+                            avatarImage == nil ? "Chọn ảnh đại diện" : "Thay đổi ảnh đại diện",
+                            systemImage: "photo"
+                        )
+                        .font(AppTypography.secondary.weight(.semibold))
+                        .foregroundStyle(AppTheme.burgundy)
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Tên hiển thị")
+                            .font(AppTypography.label)
+                            .foregroundStyle(AppTheme.muted)
+
+                        TextField("Nhập tên của bạn", text: $draftName)
+                            .font(AppTypography.body)
+                            .textInputAutocapitalization(.words)
+                            .autocorrectionDisabled()
+                            .padding(15)
+                            .background(AppTheme.paper, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 14)
+                                    .stroke(AppTheme.border, lineWidth: 0.8)
+                            }
+                            .onChange(of: draftName) { _, newValue in
+                                if newValue.count > 40 {
+                                    draftName = String(newValue.prefix(40))
+                                }
+                            }
+
+                        Text("Tối đa 40 ký tự.")
+                            .font(AppTypography.caption)
+                            .foregroundStyle(AppTheme.muted)
+                    }
+
+                    if avatarImage != nil {
+                        Button(role: .destructive) {
+                            do {
+                                try LocalProfileStorage.removeAvatar()
+                                avatarImage = nil
+                                selectedPhotoItem = nil
+                                saveError = nil
+                            } catch {
+                                saveError = error.localizedDescription
+                            }
+                        } label: {
+                            Label("Xóa ảnh đại diện", systemImage: "trash")
+                                .font(AppTypography.secondary)
+                        }
+                    }
+
+                    if let saveError {
+                        Text(saveError)
+                            .font(AppTypography.caption)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(22)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
+            }
+            .background(AppTheme.ivory.ignoresSafeArea())
+            .navigationTitle("Chỉnh sửa hồ sơ")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Hủy") {
+                        isEditorPresented = false
+                        selectedPhotoItem = nil
+                        saveError = nil
+                    }
+                    .tint(AppTheme.muted)
+                }
+
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Lưu") {
+                        guard let normalizedName = LocalProfileStorage.normalizedDisplayName(draftName) else {
+                            saveError = "Vui lòng nhập tên hiển thị."
+                            return
+                        }
+                        displayName = normalizedName
+                        isEditorPresented = false
+                        selectedPhotoItem = nil
+                        saveError = nil
+                    }
+                    .fontWeight(.semibold)
+                    .tint(AppTheme.burgundy)
+                    .disabled(LocalProfileStorage.normalizedDisplayName(draftName) == nil)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
