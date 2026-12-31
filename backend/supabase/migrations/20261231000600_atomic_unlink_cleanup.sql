@@ -101,6 +101,50 @@ create policy couple_moments_upload_own
     )
   );
 
+-- Storage performs final object-metadata writes in its own transaction. This
+-- trigger holds the couple KEY SHARE lock through that transaction, closing
+-- the gap between an upload policy check and the actual object-row insert.
+create or replace function public.enforce_couple_moment_object_write()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  folder_parts text[];
+  couple_id uuid;
+  owner_user_id uuid;
+begin
+  if new.bucket_id <> 'couple-moments' then
+    return new;
+  end if;
+
+  folder_parts := storage.foldername(new.name);
+  if coalesce(array_length(folder_parts, 1), 0) <> 2 then
+    raise exception 'invalid_couple_moment_storage_key' using errcode = '22023';
+  end if;
+
+  couple_id := folder_parts[1]::uuid;
+  owner_user_id := folder_parts[2]::uuid;
+
+  if not public.can_upload_couple_moment(couple_id, owner_user_id) then
+    raise exception 'active_couple_required' using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$;
+
+revoke all on function public.enforce_couple_moment_object_write()
+  from public, anon, authenticated;
+
+drop trigger if exists couple_moments_object_write_authorization on storage.objects;
+create trigger couple_moments_object_write_authorization
+before insert or update of bucket_id, name on storage.objects
+for each row
+when (new.bucket_id = 'couple-moments')
+execute function public.enforce_couple_moment_object_write();
+
 -- Enqueue cleanup before revoking membership or deleting the couple.
 -- Return the cleanup-job ID, not the old couple ID, so the iOS client can verify
 -- that the exact job created by this unlink is completed.
