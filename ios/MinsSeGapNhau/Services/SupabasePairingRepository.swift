@@ -49,7 +49,7 @@ final class SupabasePairingRepository {
     }
 
     func currentMembership() async throws -> CoupleMembership? {
-        let session = try await client.auth.session()
+        let session = try await client.auth.session
         let ownMemberships: [CoupleMembershipRecord] = try await client
             .from("couple_members")
             .select("couple_id,user_id")

@@ -22,7 +22,7 @@ final class SupabaseProfileRepository {
     }
 
     func fetchCurrentProfile() async throws -> RemoteProfile? {
-        let session = try await client.auth.session()
+        let session = try await client.auth.session
         let profiles: [RemoteProfile] = try await client
             .from("profiles")
             .select()
@@ -47,7 +47,7 @@ final class SupabaseProfileRepository {
             throw ProfileRepositoryError.conflictingAvatarChanges
         }
 
-        let session = try await client.auth.session()
+        let session = try await client.auth.session
         let userId = session.user.id
         let existingProfile = try await fetchCurrentProfile()
         let previousAvatarKey = existingProfile?.avatarStorageKey
