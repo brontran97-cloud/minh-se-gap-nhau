@@ -42,7 +42,7 @@ as $$
   where job.requested_by = (select auth.uid())
     and job.status in ('pending', 'processing')
   order by job.created_at;
-$;
+$$;
 
 revoke all on function public.get_my_pending_couple_cleanup_jobs()
   from public, anon;
@@ -109,7 +109,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   folder_parts text[];
   couple_id uuid;
@@ -133,7 +133,7 @@ begin
 
   return new;
 end;
-$;
+$$;
 
 revoke all on function public.enforce_couple_moment_object_write()
   from public, anon, authenticated;
