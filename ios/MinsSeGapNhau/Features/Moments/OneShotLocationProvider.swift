@@ -10,6 +10,7 @@ final class OneShotLocationProvider: NSObject, ObservableObject, CLLocationManag
 
     private let locationManager = CLLocationManager()
     private let geocoder = CLGeocoder()
+    private var requestIsActive = false
 
     override init() {
         super.init()
@@ -44,6 +45,7 @@ final class OneShotLocationProvider: NSObject, ObservableObject, CLLocationManag
         placeLabel = ""
         errorMessage = nil
         isLoading = false
+        requestIsActive = false
         geocoder.cancelGeocode()
         locationManager.stopUpdatingLocation()
     }
@@ -64,6 +66,9 @@ final class OneShotLocationProvider: NSObject, ObservableObject, CLLocationManag
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard requestIsActive else { return }
+        requestIsActive = false
+
         guard let latestLocation = locations.last else {
             isLoading = false
             errorMessage = "Không nhận được vị trí. Vui lòng thử lại hoặc nhập địa điểm."
@@ -107,6 +112,8 @@ final class OneShotLocationProvider: NSObject, ObservableObject, CLLocationManag
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        guard requestIsActive else { return }
+        requestIsActive = false
         isLoading = false
         errorMessage = error.localizedDescription
     }
@@ -114,6 +121,7 @@ final class OneShotLocationProvider: NSObject, ObservableObject, CLLocationManag
     private func requestSingleLocation() {
         guard !isLoading else { return }
         errorMessage = nil
+        requestIsActive = true
         isLoading = true
         locationManager.requestLocation()
     }
