@@ -44,9 +44,14 @@ private struct RedeemInvitationParameters: Encodable {
     }
 }
 
+private struct CleanupFunctionResponse: Decodable {
+    let completed: Bool
+}
+
 final class SupabasePairingRepository {
     private let client: SupabaseClient
     private let invitationLifetime: TimeInterval = 24 * 60 * 60
+    private let cleanupJobKeyPrefix = "couple.cleanup.pending-job."
 
     init(client: SupabaseClient) {
         self.client = client
@@ -124,13 +129,46 @@ final class SupabasePairingRepository {
     }
 
     func endCurrentCouple() async throws -> Bool {
-        let _: UUID = try await client.rpc("end_couple").execute().value
-        return await processPendingCleanup()
+        let cleanupJobID: UUID = try await client
+            .rpc("end_couple")
+            .execute()
+            .value
+
+        return await processPendingCleanup(jobID: cleanupJobID)
     }
 
     func processPendingCleanup() async -> Bool {
+        await processPendingCleanup(jobID: nil)
+    }
+
+    private func processPendingCleanup(jobID: UUID?) async -> Bool {
         do {
-            _ = try await client.functions.invoke("process-couple-cleanup")
+            let session = try await client.auth.session
+            let storageKey = cleanupJobKeyPrefix + session.user.id.uuidString.lowercased()
+            let storedJobID = UserDefaults.standard.string(forKey: storageKey)
+                .flatMap(UUID.init(uuidString:))
+            let requestedJobID = jobID ?? storedJobID
+
+            guard let requestedJobID else {
+                return true
+            }
+
+            // Persist before the network request. If the app closes or the
+            // response is lost, the same job can be retried after sign-in.
+            UserDefaults.standard.set(requestedJobID.uuidString, forKey: storageKey)
+
+            let response: CleanupFunctionResponse = try await client.functions.invoke(
+                "process-couple-cleanup",
+                options: FunctionInvokeOptions(
+                    body: ["job_id": requestedJobID.uuidString]
+                )
+            )
+
+            guard response.completed else {
+                return false
+            }
+
+            UserDefaults.standard.removeObject(forKey: storageKey)
             return true
         } catch {
             return false
