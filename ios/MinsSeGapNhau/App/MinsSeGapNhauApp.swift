@@ -12,7 +12,7 @@ struct MinsSeGapNhauApp: App {
                 .environmentObject(backend)
                 .environmentObject(linkRouter)
                 .onOpenURL { url in
-                    backend.handleAuthCallback(url)
+                    if url.host == "auth-callback" { backend.handleAuthCallback(url) }
                     linkRouter.handle(url)
                 }
         }
