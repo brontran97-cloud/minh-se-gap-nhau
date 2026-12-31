@@ -1,80 +1,86 @@
 # Architecture
 
 ## Decision
+
 The product is a native iOS app implemented in SwiftUI, with a WidgetKit extension. The backend is Supabase. Do not replace this with a web-only or React wrapper implementation without an explicit product decision.
 
 ## Components
 
 ### iOS app
-- SwiftUI for navigation, screens, forms, and app state.
-- Supabase Swift SDK for Auth, Postgres access, and Realtime subscriptions.
-- App Group shared container for the widget snapshot.
+
+- SwiftUI for navigation, screens, forms and app state.
+- AVFoundation for the in-app camera capture experience.
+- PhotosUI for photo-library selection.
+- Supabase Swift SDK for Auth, Postgres access, private Storage and Realtime subscriptions.
+- App Group shared container for widget snapshots.
 - WidgetKit for home-screen and Lock Screen countdown widgets.
 - APNs for event-driven notifications where needed.
 
 ### Backend
+
 - Supabase Auth: identity and sessions.
-- PostgreSQL: couples, memberships, invitations, reunion plan, and history.
-- Realtime: publish plan and membership changes to the two authorized clients.
+- PostgreSQL: couples, memberships, invitations, reunion plan, relationship profile, history and moment metadata.
+- Realtime: publish authorized plan, profile and moment changes to the two members.
 - Row Level Security: enforce couple isolation at the database boundary.
-- SQL functions / transactions: atomic pairing and plan update + history append.
+- Private Supabase Storage bucket: couple-scoped media objects.
+- SQL functions / transactions: atomic pairing, plan update + history append, relationship-date update + history append and membership validation.
 
-## Data model (initial)
+## Data model
 
-### couples
-- id: uuid primary key
-- created_at: timestamptz not null
-- created_by: uuid references auth.users
+### couples, couple_members, invitations
 
-### couple_members
-- couple_id: uuid references couples
-- user_id: uuid references auth.users
-- role: text constrained to 'member'
-- joined_at: timestamptz not null
-- primary key (couple_id, user_id)
-- Unique membership invariant: a user belongs to at most one active couple in MVP.
-- A database constraint/trigger must enforce no more than two members per couple; do not rely on client validation.
-
-### invitations
-- id: uuid primary key
-- couple_id: uuid references couples
-- token_hash: text unique
-- created_by: uuid references auth.users
-- expires_at: timestamptz
-- redeemed_at: timestamptz nullable
-- redeemed_by: uuid nullable
-
-Store only a hash of a high-entropy invitation token. Redemption must be atomic, single-use, and expiry checked server-side.
+Retain the initial MVP schema. A couple has at most two members; each account can belong to at most one active couple. Invitations are high-entropy, hashed at rest, expiring and single-use.
 
 ### reunion_plans
-- id: uuid primary key
-- couple_id: uuid unique references couples
-- title: text nullable
-- reunion_at: timestamptz not null
+
+One active plan per couple. Store UTC timestamp plus IANA timezone ID and local wall-clock context. Each successful update appends a history row in the same transaction.
+
+### relationship_profiles
+
+One row per couple:
+- couple_id: uuid primary key references couples
+- relationship_start_date: date not null
 - timezone_id: text not null
-- local_datetime: timestamp without time zone not null
 - updated_by: uuid references auth.users
 - updated_at: timestamptz not null
 
-The unique couple_id enforces one active plan per couple. Keep UTC instant plus IANA timezone and local wall-clock context.
+The start date is a calendar date, not an instant. Interpret it in the couple's agreed relationship-calendar timezone. Do not calculate elapsed days by dividing seconds by 86,400.
 
-### reunion_history
+### relationship_history
+
+Append-only audit entries for relationship start-date changes:
 - id: uuid primary key
 - couple_id: uuid references couples
-- plan_id: uuid references reunion_plans
 - actor_user_id: uuid references auth.users
-- previous_reunion_at: timestamptz nullable
-- new_reunion_at: timestamptz not null
-- previous_timezone_id: text nullable
-- new_timezone_id: text not null
+- previous_start_date: date nullable
+- new_start_date: date not null
+- timezone_id: text not null
 - created_at: timestamptz not null
+
+The date update and history insert must occur in one database transaction.
+
+### moments
+
+Private photo-post metadata:
+- id: uuid primary key
+- couple_id: uuid references couples
+- author_user_id: uuid references auth.users
+- storage_key: text not null
+- caption: text nullable, bounded length
+- place_label: text nullable, bounded length
+- location_shared: boolean not null default false
+- created_at: timestamptz not null
+- deleted_at: timestamptz nullable
+
+The MVP stores at most one image per post. Media must be stored in a private bucket. Object keys must be scoped to the couple and must not be treated as authorization by themselves. The backend derives the couple from authenticated membership; it must never trust a client-supplied couple ID.
 
 ## Critical transactions
 
 ### Pairing
+
 Preconditions:
 - Caller is authenticated.
-- Invitation exists, is not expired, not redeemed, and has one available member slot.
+- Invitation exists, is not expired, not redeemed and has one available member slot.
 - Invited user is not already paired.
 
 Atomic operation:
@@ -86,9 +92,10 @@ Atomic operation:
 Postconditions:
 - Couple has exactly two members.
 - Invitation cannot be redeemed again.
-- Both users can access the shared couple data under RLS.
+- Both users can access shared couple data under RLS.
 
 ### Set / reschedule reunion
+
 Preconditions:
 - Caller is an active member.
 - Timestamp and timezone are valid.
@@ -103,28 +110,79 @@ Postconditions:
 - Both members observe the same plan.
 - Every successful update has exactly one corresponding history row.
 
-## Time handling
-- Store the absolute instant as UTC timestamptz.
-- Store IANA timezone ID, such as Asia/Ho_Chi_Minh, and local wall-clock input.
-- Render local time in the device's selected/display timezone, with an explicit timezone label when partners differ.
-- Never compute a persisted reunion instant from an ambiguous timezone-free timestamp.
+### Set relationship start date
+
+Preconditions:
+- Caller is an active member.
+- Date is a valid calendar date.
+- Couple membership is active.
+
+Atomic operation:
+- Upsert the one relationship profile row.
+- Append relationship-history entry.
+- Set actor and server timestamp.
+
+Postconditions:
+- Both members calculate the same relationship duration using the couple timezone.
+- Every successful change has one immutable history entry.
+
+### Publish a moment
+
+Preconditions:
+- Caller is an active member.
+- Image content type and size are validated.
+- Caption and place label are within configured limits.
+- Place sharing is explicitly enabled by the author when location is present.
+
+Atomic operation:
+- Upload image to private storage under a couple-scoped key.
+- Insert moment metadata.
+- Publish a Realtime event after the database row is committed.
+- Optionally notify the partner according to their notification preferences.
+
+Postconditions:
+- Only the two authenticated couple members can request the media.
+- Failed uploads leave no visible moment row.
+- Deletion removes metadata and private media through a controlled server operation.
+
+## Date and anniversary rules
+
+- Reunion plan: store the absolute instant as UTC timestamptz, preserve IANA timezone ID and local wall-clock context.
+- Relationship start: store as a date-only value in the couple's agreed timezone.
+- Elapsed duration: calculate calendar years/months/days and total calendar days in that timezone.
+- Monthly anniversary: retain the original day-of-month; clamp to the final valid day in shorter months (e.g. the 31st becomes the 28th/29th/30th).
+- February 29 anniversary: use February 28 in non-leap years.
+- Test month-end, leap-year, timezone and year-boundary cases.
 
 ## Realtime and widgets
-- Realtime subscription updates the foreground app state.
-- On a confirmed remote update, persist a compact, versioned widget snapshot in the App Group and call WidgetCenter reload timelines.
-- The app may tick the countdown every second while foregrounded.
-- WidgetKit controls refresh cadence. Do not promise per-second widget refresh; timer-style widget date rendering can count down within system capabilities.
+
+- Realtime subscriptions update the foreground app state for plans, relationship profile and moments.
+- On a confirmed remote reunion update, persist a compact, versioned widget snapshot in the App Group and call WidgetCenter reload timelines.
+- The app may tick the reunion countdown every second while foregrounded.
+- WidgetKit controls refresh cadence. Do not promise per-second widget refresh.
+- Do not expose private photos in widgets until media privacy and local caching rules are explicitly implemented.
+
+## Location privacy
+
+- The moments feature does not require background location.
+- Ask for foreground location only after the user enables location for the current post.
+- Store a human-readable place label by default; precise coordinates are not required for MVP.
+- Remove embedded EXIF GPS metadata unless the user explicitly includes location in the post.
+- No location history, live map, geofencing or passive tracking.
 
 ## Security
+
 - RLS enabled on every user-facing table.
 - Membership checks use trusted database relationships, not client-supplied couple IDs alone.
-- Invitation token is high entropy, hashed at rest, single-use, short-lived, and rate-limited.
+- Private Storage policies must validate the authenticated user against the couple membership represented by the object key.
+- Invitation token is high entropy, hashed at rest, single-use, short-lived and rate-limited.
 - No service-role key in the iOS app.
 - History is append-only for clients; no client update/delete policies.
 - Validate all mutation inputs in database functions as well as client UI.
 
 ## Observability and recovery
-- Include request / operation IDs for pairing and plan mutations.
+
+- Include request / operation IDs for pairing, plan mutations, relationship-date mutations and moment uploads.
 - Make retries idempotent where possible.
 - Reconcile after ambiguous network outcomes by reading canonical server state before retry.
 - Keep database migrations in backend/migrations/.
