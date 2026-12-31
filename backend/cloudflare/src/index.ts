@@ -109,6 +109,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, url: URL
   if (path === "/v1/auth/login" && request.method === "POST") return login(request, env);
   if (path === "/v1/auth/apple" && request.method === "POST") return signInApple(request, env);
   if (path === "/v1/auth/google" && request.method === "POST") return signInGoogle(request, env);
+  if (path === "/v1/auth/google/start" && request.method === "GET") return startGoogleOAuth(url, env);
+  if (path === "/v1/auth/google/callback" && request.method === "GET") return googleOAuthCallback(url, env);
+  if (path === "/v1/auth/google/exchange" && request.method === "POST") return exchangeGoogleOAuth(request, env);
   if (path === "/v1/auth/refresh" && request.method === "POST") return refreshSession(request, env);
   if (path === "/v1/auth/logout" && request.method === "POST") return logout(request, env);
   if (path === "/v1/auth/verify-email" && request.method === "POST") return verifyEmail(request, env);
@@ -206,6 +209,104 @@ async function signInApple(request: Request, env: Env): Promise<Response> {
   const emailVerified = claims.email_verified === true || claims.email_verified === "true";
   const user = await findOrCreateOAuthUser(env, "apple", String(claims.sub), email, emailVerified);
   return issueSession(env, user);
+}
+
+async function startGoogleOAuth(url: URL, env: Env): Promise<Response> {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_REDIRECT_URI) return json({ error: "google_sign_in_not_configured" }, 503);
+  const state = url.searchParams.get("state") ?? "";
+  if (state.length < 32 || state.length > 128) return json({ error: "invalid_oauth_state" }, 400);
+  const verifier = randomToken(48);
+  const nonce = randomToken(32);
+  const stateHash = await sha256(state);
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO oauth_states (state_hash,code_verifier,nonce,created_at,expires_at) VALUES (?,?,?,?,?)"
+  ).bind(stateHash, verifier, nonce, now, new Date(Date.now() + 5 * 60 * 1000).toISOString()).run();
+
+  const authorizationURL = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  authorizationURL.search = new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID,
+    redirect_uri: env.GOOGLE_REDIRECT_URI,
+    response_type: "code",
+    scope: "openid email profile",
+    state,
+    nonce,
+    code_challenge: await sha256Base64Url(verifier),
+    code_challenge_method: "S256",
+    prompt: "select_account"
+  }).toString();
+  return Response.redirect(authorizationURL.toString(), 302);
+}
+
+async function googleOAuthCallback(url: URL, env: Env): Promise<Response> {
+  const state = url.searchParams.get("state") ?? "";
+  const code = url.searchParams.get("code") ?? "";
+  const fail = (reason: string) => Response.redirect("minhsegapnhau://auth-callback?error=" + encodeURIComponent(reason) + "&state=" + encodeURIComponent(state), 302);
+  if (!state || !code || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI) return fail("google_oauth_invalid_callback");
+
+  const stateHash = await sha256(state);
+  const stored = await env.DB.prepare(
+    "SELECT code_verifier,nonce FROM oauth_states WHERE state_hash=? AND consumed_at IS NULL AND expires_at>?"
+  ).bind(stateHash, new Date().toISOString()).first<{ code_verifier: string; nonce: string }>();
+  if (!stored) return fail("google_oauth_state_expired");
+
+  await env.DB.prepare("UPDATE oauth_states SET consumed_at=? WHERE state_hash=? AND consumed_at IS NULL")
+    .bind(new Date().toISOString(), stateHash).run();
+
+  const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      code,
+      client_id: env.GOOGLE_CLIENT_ID,
+      client_secret: env.GOOGLE_CLIENT_SECRET,
+      redirect_uri: env.GOOGLE_REDIRECT_URI,
+      grant_type: "authorization_code",
+      code_verifier: stored.code_verifier
+    })
+  });
+  if (!tokenResponse.ok) return fail("google_token_exchange_failed");
+  const tokens = await tokenResponse.json<{ id_token?: string }>();
+  if (!tokens.id_token) return fail("google_identity_token_missing");
+
+  const claims = await verifyIdentityToken(tokens.id_token, "google", env.GOOGLE_CLIENT_ID);
+  if (!constantTimeEqual(String(claims.nonce ?? ""), stored.nonce)) return fail("google_identity_nonce_invalid");
+  const email = typeof claims.email === "string" ? claims.email : "";
+  const emailVerified = claims.email_verified === true || claims.email_verified === "true";
+  if (!emailVerified) return fail("google_email_not_verified");
+  const user = await findOrCreateOAuthUser(env, "google", String(claims.sub), email, true);
+
+  const exchangeCode = randomToken(32);
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO oauth_codes (code_hash,state_hash,user_id,created_at,expires_at) VALUES (?,?,?,?,?)"
+  ).bind(await sha256(exchangeCode), stateHash, user.id, now, new Date(Date.now() + 60 * 1000).toISOString()).run();
+  return Response.redirect("minhsegapnhau://auth-callback?code=" + encodeURIComponent(exchangeCode) + "&state=" + encodeURIComponent(state), 302);
+}
+
+async function exchangeGoogleOAuth(request: Request, env: Env): Promise<Response> {
+  const body = await bodyJson<{ code?: string; state?: string }>(request);
+  if (!body.code || !body.state) return json({ error: "google_oauth_exchange_invalid" }, 400);
+  const now = new Date().toISOString();
+  const codeHash = await sha256(body.code);
+  const stateHash = await sha256(body.state);
+  const claimed = await env.DB.prepare(
+    "UPDATE oauth_codes SET consumed_at=? WHERE code_hash=? AND state_hash=? AND consumed_at IS NULL AND expires_at>? RETURNING user_id"
+  ).bind(now, codeHash, stateHash, now).first<{ user_id: string }>();
+  if (!claimed) return json({ error: "google_oauth_code_expired_or_used" }, 401);
+  const user = await env.DB.prepare("SELECT id,email FROM users WHERE id=? AND disabled_at IS NULL")
+    .bind(claimed.user_id).first<AuthUser>();
+  if (!user) return json({ error: "account_disabled" }, 403);
+  const refreshToken = randomToken(48);
+  await env.DB.prepare("INSERT INTO sessions (id,user_id,refresh_token_hash,created_at,expires_at) VALUES (?,?,?,?,?)")
+    .bind(crypto.randomUUID(), user.id, await sha256(refreshToken), now, new Date(Date.now() + REFRESH_TOKEN_SECONDS * 1000).toISOString()).run();
+  return json({
+    access_token: await createAccessToken(env, user),
+    refresh_token: refreshToken,
+    token_type: "Bearer",
+    expires_in: ACCESS_TOKEN_SECONDS,
+    user
+  });
 }
 
 async function signInGoogle(request: Request, env: Env): Promise<Response> {
@@ -815,6 +916,11 @@ function randomToken(length: number): string {
   return base64UrlBytes(bytes);
 }
 
+async function sha256Base64Url(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return base64UrlBytes(new Uint8Array(digest));
+}
+
 async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -863,7 +969,7 @@ function publicError(message: string): string {
     "authentication_required", "invalid_email", "invalid_password", "invalid_json",
     "account_already_exists", "invalid_credentials", "email_not_verified", "account_disabled",
     "email_delivery_not_configured", "email_delivery_failed", "request_too_large",
-    "invalid_identity_token", "invalid_identity_nonce", "apple_sign_in_not_configured", "google_sign_in_not_configured", "oauth_email_required", "oauth_email_not_verified",
+    "invalid_identity_token", "invalid_identity_nonce", "apple_sign_in_not_configured", "google_sign_in_not_configured", "oauth_email_required", "oauth_email_not_verified", "invalid_oauth_state", "google_oauth_invalid_callback", "google_oauth_state_expired", "google_token_exchange_failed", "google_identity_token_missing", "google_identity_nonce_invalid", "google_email_not_verified", "google_oauth_exchange_invalid", "google_oauth_code_expired_or_used",
     "verification_token_required", "verification_token_invalid_or_expired",
     "reset_token_required", "reset_token_invalid_or_expired"
   ]);
@@ -872,7 +978,7 @@ function publicError(message: string): string {
 function statusForError(message: string): number {
   if (message === "authentication_required") return 401;
   if (message === "invalid_email" || message === "invalid_password" || message === "invalid_json") return 400;
-  if (message === "email_delivery_not_configured" || message === "apple_sign_in_not_configured") return 503;
+  if (message === "email_delivery_not_configured" || message === "apple_sign_in_not_configured" || message === "google_sign_in_not_configured") return 503;
   if (message === "email_delivery_failed") return 502;
   if (message === "request_too_large") return 413;
   return 400;
