@@ -39,7 +39,7 @@ returns boolean
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 begin
   if p_owner_user_id is distinct from (select auth.uid()) then
     return false;
