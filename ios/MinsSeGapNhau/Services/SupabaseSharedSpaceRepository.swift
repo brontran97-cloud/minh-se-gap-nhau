@@ -239,25 +239,16 @@ final class SupabaseSharedSpaceRepository {
             .execute()
             .value
 
-        var authorNames: [UUID: String] = [session.user.id: "Bạn"]
-        let memberIDs: [ActiveCoupleRecord] = try await client
-            .from("couple_members")
-            .select("couple_id")
-            .eq("couple_id", value: coupleID.uuidString)
-            .eq("is_active", value: true)
-            .execute()
-            .value
-        _ = memberIDs
-
-        for record in records where authorNames[record.authorUserID] == nil {
+        var authorNames: [UUID: String] = [:]
+        for authorID in Set(records.map(\.authorUserID)) {
             let profiles: [CoupleProfileRecord] = try await client
                 .from("profiles")
                 .select("user_id,display_name")
-                .eq("user_id", value: record.authorUserID.uuidString)
+                .eq("user_id", value: authorID.uuidString)
                 .limit(1)
                 .execute()
                 .value
-            authorNames[record.authorUserID] = profiles.first?.displayName ?? "Người thương"
+            authorNames[authorID] = profiles.first?.displayName ?? (authorID == session.user.id ? "Bạn" : "Người thương")
         }
 
         var moments: [SharedMomentItem] = []
@@ -281,7 +272,7 @@ final class SupabaseSharedSpaceRepository {
                 SharedMomentItem(
                     id: record.id,
                     authorUserID: record.authorUserID,
-                    authorName: authorNames[record.authorUserID] ?? "Người thương",
+                    authorName: authorNames[record.authorUserID] ?? (record.authorUserID == session.user.id ? "Bạn" : "Người thương"),
                     caption: record.caption ?? "",
                     placeLabel: record.placeLabel,
                     createdAt: createdAt,

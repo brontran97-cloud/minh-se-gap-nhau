@@ -30,7 +30,17 @@ struct RelationshipMilestonesView: View {
                     Task { await loadSharedRelationshipDate() }
                 }
             }
-        } catch { saveError = error.localizedDescription }
+        } catch {
+            if let sharedError = error as? SharedSpaceRepositoryError,
+               case .activeCoupleRequired = sharedError {
+                relationshipStartDateISO = ""
+                await realtimeSubscription?.cancel()
+                realtimeSubscription = nil
+                saveError = "Không gian chung đã kết thúc. Hãy ghép đôi lại để lưu ngày yêu."
+            } else {
+                saveError = error.localizedDescription
+            }
+        }
     }
 
     @MainActor

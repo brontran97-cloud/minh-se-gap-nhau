@@ -349,6 +349,8 @@ struct PairingView: View {
             let cleanupCompleted = try await repository.endCurrentCouple()
             membership = nil
             invitation = nil
+            WidgetSnapshotStore.clearReunionDate()
+            UserDefaults.standard.removeObject(forKey: "relationshipStartDateISO")
             cleanupNeedsRetry = !cleanupCompleted
             statusMessage = cleanupCompleted
                 ? "Liên kết đã được huỷ và dữ liệu chung đã được xóa."
@@ -361,6 +363,8 @@ struct PairingView: View {
                 membership = try await repository.currentMembership()
                 if membership == nil {
                     invitation = nil
+                    WidgetSnapshotStore.clearReunionDate()
+                    UserDefaults.standard.removeObject(forKey: "relationshipStartDateISO")
                     let cleanupCompleted = await repository.processPendingCleanup()
                     cleanupNeedsRetry = !cleanupCompleted
                     errorMessage = nil

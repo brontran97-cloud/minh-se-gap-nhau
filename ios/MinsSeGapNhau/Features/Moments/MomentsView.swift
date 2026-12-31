@@ -48,9 +48,9 @@ struct MomentsView: View {
                 let userID = backend.currentUserID
                 profileDisplayName = UserDefaults.standard.string(forKey: LocalProfileStorage.displayNameKey(for: userID)) ?? ""
                 profileAvatarImage = LocalProfileStorage.loadAvatar(for: userID)
+                camera.start()
                 await loadSharedMoments()
                 await startRealtimeUpdates()
-                camera.start()
             }
             .onDisappear {
                 camera.stop()
@@ -118,7 +118,15 @@ struct MomentsView: View {
             }
             feedError = nil
         } catch {
-            feedError = error.localizedDescription
+            if let sharedError = error as? SharedSpaceRepositoryError,
+               case .activeCoupleRequired = sharedError {
+                moments = []
+                await realtimeSubscription?.cancel()
+                realtimeSubscription = nil
+                feedError = "Không gian chung đã kết thúc. Hãy ghép đôi lại để chia sẻ Moments."
+            } else {
+                feedError = error.localizedDescription
+            }
         }
     }
 

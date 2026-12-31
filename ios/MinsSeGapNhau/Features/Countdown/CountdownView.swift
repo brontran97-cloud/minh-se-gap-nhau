@@ -33,7 +33,18 @@ struct CountdownView: View {
                     Task { await loadSharedDate() }
                 }
             }
-        } catch { saveError = error.localizedDescription }
+        } catch {
+            if let sharedError = error as? SharedSpaceRepositoryError,
+               case .activeCoupleRequired = sharedError {
+                remoteDate = nil
+                WidgetSnapshotStore.clearReunionDate()
+                await realtimeSubscription?.cancel()
+                realtimeSubscription = nil
+                saveError = "Không gian chung đã kết thúc. Hãy ghép đôi lại để đặt ngày gặp."
+            } else {
+                saveError = error.localizedDescription
+            }
+        }
     }
 
     @MainActor

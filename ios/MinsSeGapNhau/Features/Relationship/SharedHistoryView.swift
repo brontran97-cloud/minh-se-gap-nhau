@@ -115,7 +115,15 @@ struct SharedHistoryView: View {
             items = try await repository.fetchHistory()
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            if let sharedError = error as? SharedSpaceRepositoryError,
+               case .activeCoupleRequired = sharedError {
+                items = []
+                await realtimeSubscription?.cancel()
+                realtimeSubscription = nil
+                errorMessage = "Không gian chung đã kết thúc. Lịch sử cũ không còn khả dụng."
+            } else {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
