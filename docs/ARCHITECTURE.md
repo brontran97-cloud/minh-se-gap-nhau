@@ -21,8 +21,8 @@ The product is a native iOS app implemented in SwiftUI, with a WidgetKit extensi
 - A share link uses `minhsegapnhau://pair?token=<raw-token>`; the app validates the token format and retains the pending invitation through sign-in.
 - Generate a 256-bit random token on device; store only its SHA-256 hash in the database. The token is single-use and expires after 24 hours.
 - A successful redemption is performed by an authenticated transaction. A couple has at most two active members and each user can belong to at most one active couple.
-- Unlinking is explicit and atomic: enqueue Storage cleanup, deactivate both memberships, expire invitations, and delete shared Moments metadata, reunion data/history and relationship data/history. A service-role Edge Function removes private media with retryable jobs. Accounts and personal profiles/avatars remain. See `docs/UNLINK_CLEANUP.md`.
-- Historical couple records remain archived; active membership checks must be used by all RLS helpers and repositories.
+- Unlinking is explicit and atomic: enqueue a caller-owned Storage cleanup job, deactivate both memberships, delete invitations and all shared Moments/reunion/relationship data, then delete the couple row. A retryable Edge Function removes the private media. Authentication accounts, personal profiles and profile avatars remain. Uploads and shared writers serialize against the unlink lock. See `docs/UNLINK_CLEANUP.md`.
+- Cleanup receipts contain no couple ID or Storage paths after completion; they are retained to make lost-response retries idempotent. Active membership checks must be used by all RLS helpers and repositories.
 - Custom-scheme invite links require the app to be installed. A universal HTTPS link requires a verified domain and Associated Domains configuration, which is not configured in this repository yet.
 
 
@@ -214,4 +214,4 @@ Postconditions:
 - Include request / operation IDs for pairing, plan mutations, relationship-date mutations and moment uploads.
 - Make retries idempotent where possible.
 - Reconcile after ambiguous network outcomes by reading canonical server state before retry.
-- Keep database migrations in backend/migrations/.
+- Keep database migrations and Edge Functions in the standard `backend/supabase/` CLI directory.
