@@ -3,6 +3,13 @@ options:
   bundleIdPrefix: vn.brontran
   deploymentTarget:
     iOS: "17.0"
+configFiles:
+  Debug: Configuration/Debug.xcconfig
+  Release: Configuration/Release.xcconfig
+packages:
+  Supabase:
+    url: https://github.com/supabase/supabase-swift.git
+    from: 2.56.0
 settings:
   base:
     SWIFT_VERSION: "5.9"
@@ -21,6 +28,8 @@ targets:
       - path: MinsSeGapNhau
     dependencies:
       - target: MinsSeGapNhauWidgets
+      - package: Supabase
+        product: Supabase
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: vn.brontran.minhsegapnhau
@@ -29,6 +38,8 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: "Cho phép Mình Sẽ Gặp Nhau chụp khoảnh khắc để chia sẻ riêng với người thương của bạn."
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Cho phép chọn ảnh từ thư viện để chia sẻ riêng với người thương của bạn."
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Chỉ lấy tên địa điểm một lần khi bạn bật chia sẻ vị trí cho khoảnh khắc hiện tại."
+        INFOPLIST_KEY_SUPABASE_URL: "$(SUPABASE_URL)"
+        INFOPLIST_KEY_SUPABASE_PUBLISHABLE_KEY: "$(SUPABASE_PUBLISHABLE_KEY)"
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: MinsSeGapNhau/Resources/MinsSeGapNhau.entitlements
   MinsSeGapNhauTests:
