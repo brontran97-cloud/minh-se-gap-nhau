@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct RelationshipMilestonesView: View {
-    @EnvironmentObject private var backend: SupabaseBackend
+    @EnvironmentObject private var backend: CloudflareBackend
     @State private var relationshipStartDateISO = ""
     @State private var selectedDate = Date.now
     @State private var isDatePickerPresented = false
@@ -9,9 +9,9 @@ struct RelationshipMilestonesView: View {
     @State private var saveError: String?
     @State private var realtimeSubscription: SharedRealtimeSubscription?
 
-    private var sharedRepository: SupabaseSharedSpaceRepository? {
+    private var sharedRepository: CloudflareSharedSpaceRepository? {
         guard backend.currentUserID != nil, let client = backend.client else { return nil }
-        return SupabaseSharedSpaceRepository(client: client)
+        return CloudflareSharedSpaceRepository(client: client)
     }
 
     @MainActor
