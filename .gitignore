@@ -24,3 +24,7 @@ Secrets.swift
 
 # Local Supabase configuration
 ios/Configuration/Supabase.local.xcconfig
+
+# Local Supabase CLI state
+backend/supabase/.branches/
+backend/supabase/.temp/
