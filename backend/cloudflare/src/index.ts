@@ -241,7 +241,7 @@ async function startGoogleOAuth(url: URL, env: Env): Promise<Response> {
 async function googleOAuthCallback(url: URL, env: Env): Promise<Response> {
   const state = url.searchParams.get("state") ?? "";
   const code = url.searchParams.get("code") ?? "";
-  const fail = (reason: string) => Response.redirect("minhsegapnhau://auth-callback?error=" + encodeURIComponent(reason) + "&state=" + encodeURIComponent(state), 302);
+  const fail = (reason: string) => new Response(null, { status: 302, headers: { Location: "minhsegapnhau://auth-callback?error=" + encodeURIComponent(reason) + "&state=" + encodeURIComponent(state) } });
   if (!state || !code || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI) return fail("google_oauth_invalid_callback");
 
   const stateHash = await sha256(state);
@@ -281,7 +281,7 @@ async function googleOAuthCallback(url: URL, env: Env): Promise<Response> {
   await env.DB.prepare(
     "INSERT INTO oauth_codes (code_hash,state_hash,user_id,created_at,expires_at) VALUES (?,?,?,?,?)"
   ).bind(await sha256(exchangeCode), stateHash, user.id, now, new Date(Date.now() + 60 * 1000).toISOString()).run();
-  return Response.redirect("minhsegapnhau://auth-callback?code=" + encodeURIComponent(exchangeCode) + "&state=" + encodeURIComponent(state), 302);
+  return new Response(null, { status: 302, headers: { Location: "minhsegapnhau://auth-callback?code=" + encodeURIComponent(exchangeCode) + "&state=" + encodeURIComponent(state) } });
 }
 
 async function exchangeGoogleOAuth(request: Request, env: Env): Promise<Response> {
