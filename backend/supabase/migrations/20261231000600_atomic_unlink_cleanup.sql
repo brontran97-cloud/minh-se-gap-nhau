@@ -41,7 +41,8 @@ as $$
   from public.couple_cleanup_jobs job
   where job.requested_by = (select auth.uid())
     and job.status in ('pending', 'processing')
-  order by job.created_at;$$;;
+  order by job.created_at;
+$;
 
 revoke all on function public.get_my_pending_couple_cleanup_jobs()
   from public, anon;
