@@ -9,24 +9,23 @@ enum PairingTokenCodec {
     static func generate() throws -> String {
         var randomBytes = Data(count: tokenByteCount)
         let status = randomBytes.withUnsafeMutableBytes { buffer -> OSStatus in
-            guard let baseAddress = buffer.baseAddress else {
-                return errSecParam
-            }
+            guard let baseAddress = buffer.baseAddress else { return errSecParam }
             return SecRandomCopyBytes(kSecRandomDefault, buffer.count, baseAddress)
         }
-
         guard status == errSecSuccess else {
             throw PairingTokenError.secureRandomGenerationFailed
         }
-
         return encode(randomBytes)
+    }
+
+    static func isValid(_ token: String) -> Bool {
+        decode(token) != nil
     }
 
     static func sha256Hash(for token: String) throws -> String {
         guard let tokenData = decode(token) else {
             throw PairingTokenError.invalidFormat
         }
-
         return SHA256.hash(data: tokenData)
             .map { String(format: "%02x", $0) }
             .joined()
@@ -41,9 +40,7 @@ enum PairingTokenCodec {
 
     private static func decode(_ token: String) -> Data? {
         let normalized = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard normalized.unicodeScalars.count == encodedTokenLength else {
-            return nil
-        }
+        guard normalized.unicodeScalars.count == encodedTokenLength else { return nil }
 
         let isURLSafe = normalized.unicodeScalars.allSatisfy { scalar in
             (48...57).contains(scalar.value)
@@ -65,7 +62,6 @@ enum PairingTokenCodec {
               encode(data) == normalized else {
             return nil
         }
-
         return data
     }
 }
@@ -79,7 +75,7 @@ enum PairingTokenError: LocalizedError {
         case .secureRandomGenerationFailed:
             return "Không thể tạo mã mời an toàn. Vui lòng thử lại."
         case .invalidFormat:
-            return "Mã ghép đôi không hợp lệ."
+            return "Đường dẫn ghép đôi không hợp lệ."
         }
     }
 }
