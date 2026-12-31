@@ -56,6 +56,8 @@ private struct HistoryPreviewView: View {
 private struct CoupleProfilePreviewView: View {
     @AppStorage(LocalProfileStorage.displayNameKey) private var displayName = ""
     @State private var avatarImage: UIImage?
+    @State private var draftAvatarImage: UIImage?
+    @State private var didChangeAvatar = false
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var draftName = ""
     @State private var isEditorPresented = false
@@ -90,6 +92,8 @@ private struct CoupleProfilePreviewView: View {
 
                     Button {
                         draftName = displayName
+                        draftAvatarImage = avatarImage
+                        didChangeAvatar = false
                         saveError = nil
                         isEditorPresented = true
                     } label: {
@@ -169,8 +173,8 @@ private struct CoupleProfilePreviewView: View {
                             saveError = "Không thể mở ảnh này. Vui lòng chọn ảnh khác."
                             return
                         }
-                        try LocalProfileStorage.saveAvatar(image)
-                        avatarImage = LocalProfileStorage.loadAvatar()
+                        draftAvatarImage = image
+                        didChangeAvatar = true
                         saveError = nil
                     } catch {
                         saveError = error.localizedDescription
@@ -188,7 +192,7 @@ private struct CoupleProfilePreviewView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 22) {
                     ProfileAvatarView(
-                        image: avatarImage,
+                        image: draftAvatarImage,
                         displayName: draftName,
                         size: 112
                     )
@@ -229,16 +233,12 @@ private struct CoupleProfilePreviewView: View {
                             .foregroundStyle(AppTheme.muted)
                     }
 
-                    if avatarImage != nil {
+                    if draftAvatarImage != nil {
                         Button(role: .destructive) {
-                            do {
-                                try LocalProfileStorage.removeAvatar()
-                                avatarImage = nil
-                                selectedPhotoItem = nil
-                                saveError = nil
-                            } catch {
-                                saveError = error.localizedDescription
-                            }
+                            draftAvatarImage = nil
+                            didChangeAvatar = true
+                            selectedPhotoItem = nil
+                            saveError = nil
                         } label: {
                             Label("Xóa ảnh đại diện", systemImage: "trash")
                                 .font(AppTypography.secondary)
@@ -264,6 +264,8 @@ private struct CoupleProfilePreviewView: View {
                     Button("Hủy") {
                         isEditorPresented = false
                         selectedPhotoItem = nil
+                        draftAvatarImage = avatarImage
+                        didChangeAvatar = false
                         saveError = nil
                     }
                     .tint(AppTheme.muted)
@@ -275,10 +277,23 @@ private struct CoupleProfilePreviewView: View {
                             saveError = "Vui lòng nhập tên hiển thị."
                             return
                         }
-                        displayName = normalizedName
-                        isEditorPresented = false
-                        selectedPhotoItem = nil
-                        saveError = nil
+                        do {
+                            if didChangeAvatar {
+                                if let draftAvatarImage {
+                                    try LocalProfileStorage.saveAvatar(draftAvatarImage)
+                                } else {
+                                    try LocalProfileStorage.removeAvatar()
+                                }
+                            }
+                            displayName = normalizedName
+                            avatarImage = LocalProfileStorage.loadAvatar()
+                            isEditorPresented = false
+                            selectedPhotoItem = nil
+                            didChangeAvatar = false
+                            saveError = nil
+                        } catch {
+                            saveError = error.localizedDescription
+                        }
                     }
                     .fontWeight(.semibold)
                     .tint(AppTheme.burgundy)
