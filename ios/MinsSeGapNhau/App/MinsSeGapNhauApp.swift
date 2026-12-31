@@ -3,7 +3,7 @@ import SwiftUI
 @MainActor
 @main
 struct MinsSeGapNhauApp: App {
-    @StateObject private var backend = SupabaseBackend()
+    @StateObject private var backend = CloudflareBackend()
     @StateObject private var linkRouter = AppLinkRouter()
 
     var body: some Scene {
