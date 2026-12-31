@@ -29,3 +29,13 @@
 **Decision:** Widget receives a snapshot after successful server synchronization; WidgetKit refreshes on its own schedule.
 
 **Reason:** iOS widgets are not continuously running app processes. Foreground app may update every second; widget cannot be promised per-second refresh.
+
+## ADR-007 — Shared semantic typography
+**Decision:** Native text roles are centralized in AppTypography.swift and use SwiftUI semantic text styles; web uses Fraunces + DM Sans with a shared CSS scale.
+
+**Reason:** The app needs a stable display/heading/body/caption hierarchy across screens while respecting iOS Dynamic Type. Essential text must not be reduced to tiny decorative labels.
+
+## ADR-008 — SEO belongs to the web surface
+**Decision:** Provide Vietnamese page title, unique description, Open Graph/Twitter metadata and semantic H1/H2/H3 structure on the web prototype. Native iOS discovery is handled separately through App Store Optimization (ASO).
+
+**Reason:** HTML metadata and heading structure support web search/share previews; native SwiftUI screens do not use website SEO metadata.
