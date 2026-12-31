@@ -19,20 +19,27 @@ Deliver an MVP native iOS app for two partners to pair, set one shared reunion d
 - Romantic Luxury 2026 visual direction.
 - No chat, memories, photos, letters, or group spaces in MVP.
 
-## Completed
-- [x] Repository identity and public visibility verified.
+## Completed source work
+- [x] Repository identity, owner permissions, and public visibility verified.
 - [x] Product brief and scope documented.
-- [x] Architecture and data model documented.
+- [x] Architecture, data model, and security decisions documented.
 - [x] MVP acceptance criteria documented.
-- [x] Architecture decisions documented.
-- [x] Initial repository README and ignore rules committed.
+- [x] SwiftUI app entry point, theme, and countdown screen source added.
+- [x] XcodeGen project specification includes app and WidgetKit extension targets.
+- [x] App Group entitlements and widget snapshot store added.
+- [x] WidgetKit countdown extension source added.
+- [x] Supabase schema/RLS/RPC migration added.
+- [x] GitHub Actions macOS iOS simulator build workflow added.
 
-## Not yet verified
-- [ ] Xcode project generation/build.
-- [ ] Supabase project credentials and schema deployment.
-- [ ] RLS integration tests.
+## Not yet verified / blocked
+- [ ] XcodeGen + xcodebuild CI result: workflow created, run result not yet checked.
+- [ ] Supabase migration execution and database integration tests: no Supabase project target connected.
+- [ ] Supabase Auth / Realtime client integration: project URL and public anon key not available.
 - [ ] Two-device realtime verification.
-- [ ] Widget build and device verification.
+- [ ] Widget signing, App Group provisioning, and device verification.
+
+## Important implementation truth
+The selected date in the current screen is only an in-memory local draft. It is not shared or persisted. The widget remains empty until the app writes a backend-confirmed date to the App Group.
 
 ## Next action
-Create the minimal SwiftUI app source and XcodeGen project specification, then verify the repository file tree.
+Read the GitHub Actions run result for the latest main commit; fix any native build failures before adding Supabase client integration.
