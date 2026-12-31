@@ -42,7 +42,13 @@ final class SupabaseBackend: ObservableObject {
                 switch event {
                 case .signedOut:
                     self.state = .signedOut
-                case .initialSession, .signedIn, .tokenRefreshed, .userUpdated, .passwordRecovery:
+                case .passwordRecovery:
+                    if let session, !session.isExpired {
+                        self.state = .passwordRecovery(session.user.id)
+                    } else {
+                        self.state = .signedOut
+                    }
+                case .initialSession, .signedIn, .tokenRefreshed, .userUpdated:
                     if let session, !session.isExpired {
                         self.state = .signedIn(session.user.id)
                     } else if event == .initialSession {
@@ -83,7 +89,11 @@ final class SupabaseBackend: ObservableObject {
         guard BackendInputValidator.isValidPassword(password) else {
             throw BackendError.invalidPassword
         }
-        _ = try await client.auth.signUp(email: normalizedEmail, password: password)
+        _ = try await client.auth.signUp(
+            email: normalizedEmail,
+            password: password,
+            redirectTo: Self.authCallbackURL
+        )
     }
 
     func sendPasswordReset(to email: String) async throws {
@@ -95,6 +105,14 @@ final class SupabaseBackend: ObservableObject {
             normalizedEmail,
             redirectTo: Self.authCallbackURL
         )
+    }
+
+    func updatePassword(_ password: String) async throws {
+        guard let client else { throw BackendError.notConfigured }
+        guard BackendInputValidator.isValidPassword(password) else {
+            throw BackendError.invalidPassword
+        }
+        _ = try await client.auth.update(user: UserAttributes(password: password))
     }
 
     func signInWithApple(idToken: String, nonce: String) async throws {
