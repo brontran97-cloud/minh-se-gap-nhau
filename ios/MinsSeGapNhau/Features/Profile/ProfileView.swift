@@ -406,10 +406,10 @@ struct ProfileView: View {
         do {
             if didChangeAvatar {
                 if let draftAvatarImage {
-                    try LocalProfileStorage.saveAvatar(draftAvatarImage)
+                    try LocalProfileStorage.saveAvatar(draftAvatarImage, for: backend.currentUserID)
                     avatarImage = draftAvatarImage
                 } else {
-                    try LocalProfileStorage.removeAvatar()
+                    try LocalProfileStorage.removeAvatar(for: backend.currentUserID)
                     avatarImage = nil
                 }
             }
