@@ -69,6 +69,8 @@ targets:
       path: Configuration/MinsSeGapNhauWidgets-Info.plist
       properties:
         CFBundleDisplayName: Mình Sẽ Gặp Nhau Widget
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
