@@ -29,3 +29,12 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+      - name: Run relationship date unit tests
+        run: |
+          xcodebuild \
+            -project ios/MinsSeGapNhau.xcodeproj \
+            -scheme MinsSeGapNhau \
+            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            CODE_SIGNING_ALLOWED=NO \
+            test
