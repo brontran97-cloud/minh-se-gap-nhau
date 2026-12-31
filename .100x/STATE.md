@@ -31,7 +31,7 @@ A native iOS app for two partners with reunion countdown, relationship milestone
 - [x] 256-bit invitation token, URL-safe validation and SHA-256 hash-at-rest contract.
 - [x] Shareable app deep link with 24-hour expiry and single-use redemption.
 - [x] Explicit unlink UI with atomic database cleanup queue, membership deactivation, invitation invalidation, and deletion of shared Moments/reunion/relationship rows.
-- [x] Retryable service-role Edge Function removes all couple-scoped private Moments objects, including unpublished uploads; UI reports full deletion only after worker success and exposes a retry action.
+- [x] Retryable `@supabase/server` Edge Function accepts authenticated user calls scoped to their own cleanup jobs or trusted secret-key scheduled calls; removes all couple-scoped private Moments objects, including unpublished uploads; UI reports full deletion only after worker success and exposes retry.
 - [x] Active membership uniqueness and two-member enforcement migration.
 - [x] Per-account local profile name key and avatar folder; remote profile remains keyed by auth user ID.
 - [x] Apple Sign In entitlement and custom URL scheme in XcodeGen configuration.
@@ -67,5 +67,5 @@ A native iOS app for two partners with reunion countdown, relationship milestone
 - Moments capture/review/feed remain local-only; partner delivery is not implemented.
 - No live backend mutation, Build, Publish or PR merge has been performed.
 - Unlink cleanup source is committed under `backend/supabase/`; user-owned jobs are persisted and reconciled, completed tombstones support lost-response retries, and the worker skips already-removed Storage objects.
-- Upload/unlink race is serialized with a couple-row lock shared by the Storage insert policy and the unlink transaction.
+- Upload/unlink race is serialized with a couple-row lock shared by the Storage insert policy, final object-write trigger and unlink transaction.
 - A local Supabase CI job now validates migrations and the Deno Edge Function; hosted deployment remains blocked because the connected account has no Supabase projects.
