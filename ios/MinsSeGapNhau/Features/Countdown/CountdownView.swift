@@ -21,12 +21,12 @@ struct CountdownView: View {
 
                     VStack(spacing: 10) {
                         Text("MÌNH SẼ GẶP NHAU")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .font(AppTypography.label)
                             .tracking(3.2)
                             .foregroundStyle(AppTheme.dustyRose)
 
                         Text("Một ngày gần hơn\nmỗi khi mình nhớ nhau.")
-                            .font(.system(size: 31, weight: .regular, design: .serif))
+                            .font(AppTypography.display)
                             .multilineTextAlignment(.center)
                             .foregroundStyle(AppTheme.charcoal)
                             .lineSpacing(4)
@@ -42,7 +42,7 @@ struct CountdownView: View {
                             activeDate == nil ? "Chọn ngày gặp lại" : "Thay đổi ngày gặp lại",
                             systemImage: "calendar"
                         )
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(AppTypography.body.weight(.semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 17)
@@ -52,7 +52,7 @@ struct CountdownView: View {
                     .padding(.horizontal, 8)
 
                     Text("Hai người, một ngày hẹn.")
-                        .font(.system(size: 13, weight: .regular, design: .serif))
+                        .font(AppTypography.secondary.weight(.medium))
                         .italic()
                         .foregroundStyle(AppTheme.muted)
                         .padding(.top, 4)
@@ -78,7 +78,7 @@ struct CountdownView: View {
                 .foregroundStyle(AppTheme.burgundy)
             Spacer()
             Text("OUR LITTLE PLACE")
-                .font(.system(size: 9, weight: .medium))
+                .font(AppTypography.label)
                 .tracking(2.2)
                 .foregroundStyle(AppTheme.muted)
             Spacer()
@@ -101,7 +101,7 @@ struct CountdownView: View {
 
                     VStack(spacing: 18) {
                         Text("CÒN LẠI")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(AppTypography.label)
                             .tracking(2.6)
                             .foregroundStyle(AppTheme.dustyRose)
 
@@ -121,7 +121,7 @@ struct CountdownView: View {
                                 .weekday(.wide).day().month(.wide).year()
                                 .hour().minute()
                         ))
-                        .font(.system(size: 13, weight: .medium, design: .serif))
+                        .font(AppTypography.secondary.weight(.medium))
                         .foregroundStyle(AppTheme.charcoal)
                         .multilineTextAlignment(.center)
                     }
@@ -132,10 +132,10 @@ struct CountdownView: View {
                         .font(.system(size: 30, weight: .ultraLight))
                         .foregroundStyle(AppTheme.dustyRose)
                     Text("Ngày hẹn của chúng mình")
-                        .font(.system(size: 20, weight: .regular, design: .serif))
+                        .font(AppTypography.sectionTitle)
                         .foregroundStyle(AppTheme.charcoal)
                     Text("Chọn ngày hai người sẽ gặp lại.")
-                        .font(.system(size: 13))
+                        .font(AppTypography.secondary)
                         .foregroundStyle(AppTheme.muted)
                 }
                 .padding(.vertical, 18)
@@ -154,7 +154,7 @@ struct CountdownView: View {
 
     private var separator: some View {
         Text(":")
-            .font(.system(size: 22, weight: .light, design: .serif))
+            .font(AppTypography.sectionTitle.weight(.light))
             .foregroundStyle(AppTheme.dustyRose.opacity(0.7))
             .padding(.horizontal, 2)
     }
@@ -162,12 +162,12 @@ struct CountdownView: View {
     private func countUnit(value: Int, label: String) -> some View {
         VStack(spacing: 7) {
             Text(String(format: "%02d", value))
-                .font(.system(size: 27, weight: .regular, design: .serif))
+                .font(AppTypography.metric)
                 .foregroundStyle(AppTheme.burgundy)
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
             Text(label)
-                .font(.system(size: 8, weight: .semibold))
+                .font(AppTypography.caption.weight(.semibold))
                 .tracking(1.1)
                 .foregroundStyle(AppTheme.muted)
         }
@@ -187,7 +187,7 @@ struct CountdownView: View {
                 .tint(AppTheme.burgundy)
 
                 Text("Ngày này hiện chỉ là bản nháp trong phiên ứng dụng. Đồng bộ giữa hai người sẽ được nối ở bước backend.")
-                    .font(.footnote)
+                    .font(AppTypography.secondary)
                     .foregroundStyle(AppTheme.muted)
                     .multilineTextAlignment(.center)
             }
