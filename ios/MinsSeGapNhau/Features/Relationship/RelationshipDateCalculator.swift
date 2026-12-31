@@ -12,7 +12,9 @@ struct RelationshipDuration: Equatable {
 }
 
 enum RelationshipDateCalculator {
-    static func date(fromISODate value: String, calendar: Calendar = .current) -> Date? {
+    static func date(fromISODate value: String, calendar inputCalendar: Calendar = .current) -> Date? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = inputCalendar.timeZone
         let parts = value.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
 
@@ -33,7 +35,9 @@ enum RelationshipDateCalculator {
         return calendar.startOfDay(for: date)
     }
 
-    static func isoDate(from date: Date, calendar: Calendar = .current) -> String {
+    static func isoDate(from date: Date, calendar inputCalendar: Calendar = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = inputCalendar.timeZone
         let components = calendar.dateComponents([.year, .month, .day], from: date)
         return String(
             format: "%04d-%02d-%02d",
@@ -48,7 +52,7 @@ enum RelationshipDateCalculator {
         now: Date = .now,
         calendar inputCalendar: Calendar = .current
     ) -> RelationshipDuration? {
-        var calendar = inputCalendar
+        var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = inputCalendar.timeZone
 
         guard let startDate = date(fromISODate: startDateISO, calendar: calendar) else {
@@ -129,8 +133,10 @@ enum RelationshipDateCalculator {
     static func addingMonthsClamped(
         to date: Date,
         amount: Int,
-        calendar: Calendar = .current
+        calendar inputCalendar: Calendar = .current
     ) -> Date? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = inputCalendar.timeZone
         guard amount >= 0 else { return nil }
         let original = calendar.dateComponents([.year, .month, .day], from: date)
         guard let year = original.year,
@@ -157,6 +163,6 @@ enum RelationshipDateCalculator {
 
         var targetComponents = firstComponents
         targetComponents.day = min(day, validDays.count)
-        return calendar.date(from: targetComponents).map(calendar.startOfDay(for:))
+        return calendar.date(from: targetComponents).map { calendar.startOfDay(for: $0) }
     }
 }
