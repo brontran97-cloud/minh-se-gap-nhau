@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 struct ProfileView: View {
-    @EnvironmentObject private var backend: SupabaseBackend
+    @EnvironmentObject private var backend: CloudflareBackend
     @State private var displayName = ""
     @State private var avatarImage: UIImage?
     @State private var draftAvatarImage: UIImage?
@@ -277,12 +277,12 @@ struct ProfileView: View {
         .presentationDragIndicator(.visible)
     }
     
-    private var remoteRepository: SupabaseProfileRepository? {
+    private var remoteRepository: CloudflareProfileRepository? {
         guard case .signedIn = backend.state,
               let client = backend.client else {
             return nil
         }
-        return SupabaseProfileRepository(client: client)
+        return CloudflareProfileRepository(client: client)
     }
 
     private func loadLocalProfile() {
@@ -324,15 +324,8 @@ struct ProfileView: View {
                 return
             }
 
-            let signedURL = try await repository.signedAvatarURL(for: avatarKey)
-            let (data, response) = try await URLSession.shared.data(from: signedURL)
-            guard
-                let httpResponse = response as? HTTPURLResponse,
-                (200..<300).contains(httpResponse.statusCode),
-                let image = UIImage(data: data)
-            else {
-                throw ProfileViewError.avatarDownloadFailed
-            }
+            let data = try await repository.downloadAvatarData(for: avatarKey)
+            guard let image = UIImage(data: data) else { throw ProfileViewError.avatarDownloadFailed }
 
             avatarImage = image
             _ = try? LocalProfileStorage.saveAvatar(image, for: backend.currentUserID)
