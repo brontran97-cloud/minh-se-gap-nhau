@@ -21,3 +21,6 @@ xcuserdata/
 .env.*
 !.env.example
 Secrets.swift
+
+# Local Supabase configuration
+ios/Configuration/Supabase.local.xcconfig
