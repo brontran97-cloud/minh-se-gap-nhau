@@ -128,7 +128,7 @@ struct CountdownView: View {
                 }
             } else {
                 VStack(spacing: 12) {
-                    Image(systemName: "calendar heart")
+                    Image(systemName: "calendar.badge.heart")
                         .font(.system(size: 30, weight: .ultraLight))
                         .foregroundStyle(AppTheme.dustyRose)
                     Text("Ngày hẹn của chúng mình")
@@ -161,7 +161,7 @@ struct CountdownView: View {
 
     private func countUnit(value: Int, label: String) -> some View {
         VStack(spacing: 7) {
-            Text(value.formatted(.number.precision(.integerLength(2...))))
+            Text(String(format: "%02d", value))
                 .font(.system(size: 27, weight: .regular, design: .serif))
                 .foregroundStyle(AppTheme.burgundy)
                 .minimumScaleFactor(0.7)
@@ -186,7 +186,7 @@ struct CountdownView: View {
                 .datePickerStyle(.graphical)
                 .tint(AppTheme.burgundy)
 
-                Text("Bản hiện tại chỉ lưu bản nháp trên thiết bị. Đồng bộ giữa hai người sẽ được nối ở bước backend.")
+                Text("Ngày này hiện chỉ là bản nháp trong phiên ứng dụng. Đồng bộ giữa hai người sẽ được nối ở bước backend.")
                     .font(.footnote)
                     .foregroundStyle(AppTheme.muted)
                     .multilineTextAlignment(.center)
