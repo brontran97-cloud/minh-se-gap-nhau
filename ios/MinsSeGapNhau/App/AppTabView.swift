@@ -107,6 +107,20 @@ private struct CoupleProfilePreviewView: View {
                     .buttonStyle(.plain)
                     .padding(.horizontal, 8)
 
+                    NavigationLink {
+                        PairingView()
+                    } label: {
+                        Label("Ghép đôi với người thương", systemImage: "person.2")
+                            .font(AppTypography.body.weight(.semibold))
+                            .foregroundStyle(AppTheme.burgundy)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 15)
+                            .background(AppTheme.paper, in: Capsule())
+                            .overlay(Capsule().stroke(AppTheme.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 8)
+
                     VStack(alignment: .leading, spacing: 12) {
                         Label("Thông tin của bạn", systemImage: "person.crop.circle")
                             .font(AppTypography.cardTitle)
