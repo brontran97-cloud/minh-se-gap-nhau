@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 struct PairingView: View {
-    @EnvironmentObject private var backend: SupabaseBackend
+    @EnvironmentObject private var backend: CloudflareBackend
     @EnvironmentObject private var linkRouter: AppLinkRouter
 
     @State private var membership: CoupleMembership?
@@ -14,8 +14,8 @@ struct PairingView: View {
     @State private var statusMessage: String?
     @State private var cleanupNeedsRetry = false
 
-    private var repository: SupabasePairingRepository? {
-        backend.client.map { SupabasePairingRepository(client: $0) }
+    private var repository: CloudflarePairingRepository? {
+        backend.client.map { CloudflarePairingRepository(client: $0) }
     }
 
     var body: some View {
@@ -116,7 +116,7 @@ struct PairingView: View {
             Text("Chưa kết nối máy chủ")
                 .font(AppTypography.cardTitle)
                 .foregroundStyle(AppTheme.charcoal)
-            Text("Ghép đôi bằng link và đồng bộ giữa hai tài khoản sẽ khả dụng sau khi cấu hình Supabase.")
+            Text("Ghép đôi bằng link và đồng bộ giữa hai tài khoản sẽ khả dụng sau khi cấu hình Cloudflare.")
                 .font(AppTypography.secondary)
                 .foregroundStyle(AppTheme.muted)
                 .multilineTextAlignment(.center)
