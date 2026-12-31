@@ -145,33 +145,59 @@ final class SupabasePairingRepository {
         do {
             let session = try await client.auth.session
             let storageKey = cleanupJobKeyPrefix + session.user.id.uuidString.lowercased()
-            let storedJobID = UserDefaults.standard.string(forKey: storageKey)
-                .flatMap(UUID.init(uuidString:))
-            let requestedJobID = jobID ?? storedJobID
-
-            guard let requestedJobID else {
-                return true
-            }
-
-            // Persist before the network request. If the app closes or the
-            // response is lost, the same job can be retried after sign-in.
-            UserDefaults.standard.set(requestedJobID.uuidString, forKey: storageKey)
-
-            let response: CleanupFunctionResponse = try await client.functions.invoke(
-                "process-couple-cleanup",
-                options: FunctionInvokeOptions(
-                    body: ["job_id": requestedJobID.uuidString]
-                )
+            var queuedJobIDs = Set(
+                (UserDefaults.standard.stringArray(forKey: storageKey) ?? [])
+                    .compactMap(UUID.init(uuidString:))
             )
 
-            guard response.completed else {
-                return false
+            if let jobID {
+                queuedJobIDs.insert(jobID)
+                persistCleanupJobIDs(queuedJobIDs, forKey: storageKey)
             }
 
-            UserDefaults.standard.removeObject(forKey: storageKey)
-            return true
+            // Reconcile with the server so an RPC response lost after commit
+            // does not lose the cleanup job ID when the app is reopened.
+            let serverJobIDs: [UUID] = try await client
+                .rpc("get_my_pending_couple_cleanup_jobs")
+                .execute()
+                .value
+            queuedJobIDs.formUnion(serverJobIDs)
+            persistCleanupJobIDs(queuedJobIDs, forKey: storageKey)
+
+            for pendingJobID in queuedJobIDs.sorted(by: { $0.uuidString < $1.uuidString }) {
+                do {
+                    let response: CleanupFunctionResponse = try await client.functions.invoke(
+                        "process-couple-cleanup",
+                        options: FunctionInvokeOptions(
+                            body: ["job_id": pendingJobID.uuidString]
+                        )
+                    )
+
+                    if response.completed {
+                        queuedJobIDs.remove(pendingJobID)
+                        persistCleanupJobIDs(queuedJobIDs, forKey: storageKey)
+                    }
+                } catch {
+                    // Preserve the job ID for retry after the worker lease expires
+                    // or when the user explicitly retries from the pairing screen.
+                    continue
+                }
+            }
+
+            return queuedJobIDs.isEmpty
         } catch {
             return false
+        }
+    }
+
+    private func persistCleanupJobIDs(_ jobIDs: Set<UUID>, forKey key: String) {
+        let values = jobIDs
+            .map(\.uuidString)
+            .sorted()
+        if values.isEmpty {
+            UserDefaults.standard.removeObject(forKey: key)
+        } else {
+            UserDefaults.standard.set(values, forKey: key)
         }
     }
 
