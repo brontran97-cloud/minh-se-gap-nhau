@@ -48,6 +48,15 @@ No chat, public social feed, public profiles, video posts, multi-album photo lib
 - Clear offline, syncing, permission-denied, upload, retry and empty states.
 - Respect iOS safe areas, Dynamic Type, VoiceOver and dark appearance.
 
+## Typography and content hierarchy
+
+- Web prototype: Fraunces for expressive display headings and DM Sans for body/UI copy.
+- Native iOS: use semantic system serif styles for display/page/section headings and the system sans-serif for body, controls and metadata through `AppTypography.swift`.
+- Shared roles: Display, Page Title, Section Title, Body, Secondary, Caption and Label. Avoid arbitrary per-view font sizes.
+- Use one H1 per visible page, followed by H2 section headings and H3 card headings. Keep heading order semantic; do not select heading tags only for visual size.
+- Web reading copy should normally be 15–16 CSS px or larger, with compact metadata kept visually subordinate and legible. Native text must respect Dynamic Type rather than forcing fixed pixel sizes.
+- SEO applies to the web surface: Vietnamese page title, unique meta description, Open Graph/Twitter metadata, meaningful H1/H2 text and descriptive image alternatives. Do not claim that SEO metadata changes App Store search ranking. Native app discovery requires a separate App Store Optimization (ASO) listing.
+
 ## Product invariants
 
 - A couple has exactly two active members.
