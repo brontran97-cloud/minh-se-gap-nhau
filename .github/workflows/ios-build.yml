@@ -1,6 +1,8 @@
 name: iOS Build
 
 on:
+  push:
+    branches: [feature/cloudflare-backend]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -10,6 +12,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  cloudflare-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Cloudflare backend dependencies
+        run: npm install --prefix backend/cloudflare
+
+      - name: Type-check Cloudflare Worker
+        run: npm run --prefix backend/cloudflare typecheck
+
+      - name: Validate D1 schema with SQLite
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sqlite3
+          sqlite3 :memory: < backend/cloudflare/migrations/0001_initial.sql
+          echo "Cloudflare D1 schema applied successfully to SQLite."
+
   backend-verify:
     runs-on: ubuntu-latest
     steps:
