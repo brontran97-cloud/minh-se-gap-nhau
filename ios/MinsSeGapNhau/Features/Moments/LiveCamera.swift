@@ -18,7 +18,7 @@ final class LiveCameraModel: NSObject, ObservableObject {
     private var isConfigured = false
     private var photoProcessor: PhotoCaptureProcessor?
     private var currentPosition: AVCaptureDevice.Position = .back
-    private var flashEnabled = false
+    @Published private(set) var flashEnabled = false
 
     func start() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
