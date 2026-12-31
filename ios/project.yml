@@ -45,11 +45,15 @@ targets:
     platform: iOS
     sources:
       - path: MinsSeGapNhauWidgets
+    info:
+      path: Configuration/MinsSeGapNhauWidgets-Info.plist
+      properties:
+        CFBundleDisplayName: Mình Sẽ Gặp Nhau Widget
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: vn.brontran.minhsegapnhau.widgets
-        INFOPLIST_KEY_CFBundleDisplayName: Mình Sẽ Gặp Nhau Widget
-        INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier: com.apple.widgetkit-extension
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: MinsSeGapNhauWidgets/Resources/MinsSeGapNhauWidgets.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
