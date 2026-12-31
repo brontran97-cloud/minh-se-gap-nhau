@@ -7,10 +7,18 @@ final class AppLinkRouter: ObservableObject {
 
     func handle(_ url: URL) {
         guard
-            url.scheme == "minhsegapnhau",
-            url.host == "pair",
             let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-            let token = components.queryItems?.first(where: { $0.name == "token" })?.value,
+            components.scheme == "minhsegapnhau",
+            components.host == "pair",
+            components.user == nil,
+            components.password == nil,
+            components.port == nil,
+            components.path.isEmpty,
+            components.fragment == nil,
+            let queryItems = components.queryItems,
+            queryItems.count == 1,
+            queryItems[0].name == "token",
+            let token = queryItems[0].value,
             PairingTokenCodec.isValid(token)
         else {
             return
