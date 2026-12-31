@@ -71,6 +71,7 @@ struct MomentsView: View {
             Text("Chia sẻ một khoảnh khắc\nđể người ấy thấy bạn.")
                 .font(AppTypography.pageTitle)
                 .foregroundStyle(AppTheme.charcoal)
+                .accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
 
             Text("Một tấm ảnh, vài dòng ngắn — chỉ dành cho hai người.")
@@ -90,7 +91,7 @@ struct MomentsView: View {
                 Spacer()
 
                 Label("RIÊNG TƯ", systemImage: "lock.shield")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(AppTypography.caption.weight(.semibold))
                     .tracking(0.8)
                     .foregroundStyle(AppTheme.burgundy)
             }
@@ -255,6 +256,7 @@ struct MomentsView: View {
                     .font(AppTypography.label)
                     .tracking(1.5)
                     .foregroundStyle(AppTheme.muted)
+                    .accessibilityAddTraits(.isHeader)
 
                 Spacer()
 
