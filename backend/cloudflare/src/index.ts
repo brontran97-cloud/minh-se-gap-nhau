@@ -108,6 +108,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, url: URL
   if (path === "/v1/auth/register" && request.method === "POST") return register(request, env);
   if (path === "/v1/auth/login" && request.method === "POST") return login(request, env);
   if (path === "/v1/auth/apple" && request.method === "POST") return signInApple(request, env);
+  if (path === "/v1/auth/google" && request.method === "POST") return signInGoogle(request, env);
   if (path === "/v1/auth/refresh" && request.method === "POST") return refreshSession(request, env);
   if (path === "/v1/auth/logout" && request.method === "POST") return logout(request, env);
   if (path === "/v1/auth/verify-email" && request.method === "POST") return verifyEmail(request, env);
@@ -195,8 +196,20 @@ async function signInApple(request: Request, env: Env): Promise<Response> {
   const claims = await verifyIdentityToken(body.identity_token, "apple", env.APPLE_CLIENT_ID);
   const expectedNonce = await sha256(body.nonce);
   if (!constantTimeEqual(String(claims.nonce ?? ""), expectedNonce)) return json({ error: "invalid_identity_nonce" }, 401);
-  const email = normalizeEmail(String(claims.email ?? ""));
-  const user = await findOrCreateOAuthUser(env, "apple", String(claims.sub), email, Boolean(claims.email_verified));
+  const email = typeof claims.email === "string" ? claims.email : "";
+  const emailVerified = claims.email_verified === true || claims.email_verified === "true";
+  const user = await findOrCreateOAuthUser(env, "apple", String(claims.sub), email, emailVerified);
+  return issueSession(env, user);
+}
+
+async function signInGoogle(request: Request, env: Env): Promise<Response> {
+  if (!env.GOOGLE_CLIENT_ID) return json({ error: "google_sign_in_not_configured" }, 503);
+  const body = await bodyJson<{ identity_token?: string }>(request);
+  if (!body.identity_token) return json({ error: "invalid_identity_token" }, 400);
+  const claims = await verifyIdentityToken(body.identity_token, "google", env.GOOGLE_CLIENT_ID);
+  const email = typeof claims.email === "string" ? claims.email : "";
+  const emailVerified = claims.email_verified === true || claims.email_verified === "true";
+  const user = await findOrCreateOAuthUser(env, "google", String(claims.sub), email, emailVerified);
   return issueSession(env, user);
 }
 
@@ -431,8 +444,9 @@ async function createMoment(request: Request, env: Env, user: AuthUser, ctx: Exe
   if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) return json({ error: "unsupported_image_type" }, 415);
   const length = Number(request.headers.get("Content-Length") ?? 0);
   if (length > MAX_IMAGE_BYTES) return json({ error: "image_too_large" }, 413);
-  const bytes = await request.arrayBuffer();
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMAGE_BYTES) return json({ error: "image_too_large_or_empty" }, 413);
+  const bytes = await readLimitedBody(request, MAX_IMAGE_BYTES);
+  if (!bytes || bytes.byteLength === 0) return json({ error: "image_too_large_or_empty" }, 413);
+  if (!isValidImageBytes(new Uint8Array(bytes), contentType)) return json({ error: "invalid_image_content" }, 415);
   const caption = request.headers.get("X-Moment-Caption")?.slice(0, 500) ?? null;
   const placeLabel = request.headers.get("X-Moment-Place")?.slice(0, 180) ?? null;
   const locationShared = request.headers.get("X-Location-Shared") === "true";
@@ -482,8 +496,8 @@ async function readMedia(key: string, env: Env, user: AuthUser): Promise<Respons
 async function deleteMoment(momentId: string, env: Env, user: AuthUser, ctx: ExecutionContext): Promise<Response> {
   const membership = await activeMembership(env, user.id);
   if (!membership) return json({ error: "couple_required" }, 409);
-  const moment = await env.DB.prepare("SELECT storage_key FROM moments WHERE id=? AND couple_id=? AND deleted_at IS NULL")
-    .bind(momentId, membership.couple_id).first<{ storage_key: string }>();
+  const moment = await env.DB.prepare("SELECT storage_key FROM moments WHERE id=? AND couple_id=? AND author_user_id=? AND deleted_at IS NULL")
+    .bind(momentId, membership.couple_id, user.id).first<{ storage_key: string }>();
   if (!moment) return json({ error: "moment_not_found" }, 404);
   await env.DB.prepare("UPDATE moments SET deleted_at=? WHERE id=? AND couple_id=?")
     .bind(new Date().toISOString(), momentId, membership.couple_id).run();
@@ -657,12 +671,15 @@ async function verifyIdentityToken(token: string, provider: "apple" | "google", 
   return claims;
 }
 
-async function findOrCreateOAuthUser(env: Env, provider: "apple" | "google", subject: string, email: string, emailVerified: boolean): Promise<AuthUser> {
+async function findOrCreateOAuthUser(env: Env, provider: "apple" | "google", subject: string, emailValue: string, emailVerified: boolean): Promise<AuthUser> {
   const column = provider === "apple" ? "apple_subject" : "google_subject";
   const existing = await env.DB.prepare("SELECT id,email FROM users WHERE " + column + "=?").bind(subject).first<{ id: string; email: string }>();
   if (existing) return existing;
+  if (!emailValue) throw new Error("oauth_email_required");
+  const email = normalizeEmail(emailValue);
   const emailOwner = await env.DB.prepare("SELECT id,email FROM users WHERE email=?").bind(email).first<{ id: string; email: string }>();
   if (emailOwner) {
+    if (!emailVerified) throw new Error("oauth_email_not_verified");
     await env.DB.prepare("UPDATE users SET " + column + "=?,email_verified_at=COALESCE(email_verified_at,?),updated_at=? WHERE id=?")
       .bind(subject, emailVerified ? new Date().toISOString() : null, new Date().toISOString(), emailOwner.id).run();
     return emailOwner;
@@ -687,10 +704,41 @@ async function sendEmail(env: Env, to: string, subject: string, token: string, p
   await env.EMAIL.send({ from: env.EMAIL_FROM, to, subject, text: text + "\n" + link, html });
 }
 
+async function readLimitedBody(request: Request, maximumBytes: number): Promise<ArrayBuffer | null> {
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const part = await reader.read();
+    if (part.done) break;
+    total += part.value.byteLength;
+    if (total > maximumBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(part.value);
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result.buffer;
+}
+
+function isValidImageBytes(bytes: Uint8Array, contentType: string): boolean {
+  if (contentType === "image/jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (contentType === "image/png") return bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+  if (contentType === "image/webp") return bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
+  return false;
+}
+
 async function bodyJson<T>(request: Request): Promise<T> {
   const length = Number(request.headers.get("Content-Length") ?? 0);
   if (length > 16 * 1024) throw new Error("request_too_large");
-  try { return await request.json<T>(); } catch { throw new Error("invalid_json"); }
+  try { return await request.json() as T; } catch { throw new Error("invalid_json"); }
 }
 
 function normalizeEmail(value?: string): string {
@@ -773,7 +821,7 @@ function publicError(message: string): string {
     "authentication_required", "invalid_email", "invalid_password", "invalid_json",
     "account_already_exists", "invalid_credentials", "email_not_verified", "account_disabled",
     "email_delivery_not_configured", "email_delivery_failed", "request_too_large",
-    "invalid_identity_token", "invalid_identity_nonce", "apple_sign_in_not_configured",
+    "invalid_identity_token", "invalid_identity_nonce", "apple_sign_in_not_configured", "google_sign_in_not_configured", "oauth_email_required", "oauth_email_not_verified",
     "verification_token_required", "verification_token_invalid_or_expired",
     "reset_token_required", "reset_token_invalid_or_expired"
   ]);
