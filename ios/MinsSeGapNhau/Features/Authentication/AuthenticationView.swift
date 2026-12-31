@@ -4,7 +4,7 @@ import Security
 import SwiftUI
 
 struct AuthenticationView: View {
-    @EnvironmentObject private var backend: SupabaseBackend
+    @EnvironmentObject private var backend: CloudflareBackend
 
     @State private var isEmailFlowPresented = false
     @State private var isSubmitting = false
@@ -216,7 +216,7 @@ struct AuthenticationView: View {
 }
 
 private struct EmailAuthenticationSheet: View {
-    @EnvironmentObject private var backend: SupabaseBackend
+    @EnvironmentObject private var backend: CloudflareBackend
     @Environment(\.dismiss) private var dismiss
 
     private enum Mode {
