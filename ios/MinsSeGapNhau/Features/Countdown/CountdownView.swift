@@ -27,6 +27,7 @@ struct CountdownView: View {
 
                         Text("Một ngày gần hơn\nmỗi khi mình nhớ nhau.")
                             .font(AppTypography.display)
+                            .accessibilityAddTraits(.isHeader)
                             .multilineTextAlignment(.center)
                             .foregroundStyle(AppTheme.charcoal)
                             .lineSpacing(4)
