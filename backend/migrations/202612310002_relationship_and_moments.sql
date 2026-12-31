@@ -69,6 +69,15 @@ create policy moments_select_member
     and public.is_couple_member(couple_id)
   );
 
+-- Explicit table grants complement RLS. Clients can read only rows allowed by the policies above.
+revoke all on public.relationship_profiles from anon, authenticated;
+revoke all on public.relationship_history from anon, authenticated;
+revoke all on public.moments from anon, authenticated;
+
+grant select on public.relationship_profiles to authenticated;
+grant select on public.relationship_history to authenticated;
+grant select on public.moments to authenticated;
+
 -- No direct client INSERT/UPDATE/DELETE policies are created for these tables.
 -- All mutations are performed through the security-definer functions below.
 
