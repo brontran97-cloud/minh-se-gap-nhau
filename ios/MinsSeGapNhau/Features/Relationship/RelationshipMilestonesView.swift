@@ -24,7 +24,7 @@ struct RelationshipMilestonesView: View {
                     }
 
                     Text("Ngày bắt đầu hiện lưu trên thiết bị này. Đồng bộ giữa hai người sẽ được nối khi backend được triển khai.")
-                        .font(.footnote)
+                        .font(AppTypography.secondary)
                         .foregroundStyle(AppTheme.muted)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 10)
@@ -62,11 +62,11 @@ struct RelationshipMilestonesView: View {
                 .foregroundStyle(AppTheme.dustyRose)
 
             Text("Từng ngày bên nhau")
-                .font(.system(size: 25, weight: .regular, design: .serif))
+                .font(AppTypography.pageTitle)
                 .foregroundStyle(AppTheme.charcoal)
 
             Text("Những cột mốc nhỏ trên hành trình của hai người.")
-                .font(.footnote)
+                .font(AppTypography.secondary)
                 .foregroundStyle(AppTheme.muted)
                 .multilineTextAlignment(.center)
         }
@@ -76,7 +76,7 @@ struct RelationshipMilestonesView: View {
     private func durationCard(_ duration: RelationshipDuration) -> some View {
         VStack(spacing: 18) {
             Text("CHÚNG MÌNH ĐÃ YÊU NHAU")
-                .font(.system(size: 9, weight: .semibold))
+                .font(AppTypography.label)
                 .tracking(2)
                 .foregroundStyle(AppTheme.dustyRose)
 
@@ -88,11 +88,11 @@ struct RelationshipMilestonesView: View {
 
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(duration.totalDays.formatted())
-                    .font(.system(size: 26, weight: .regular, design: .serif))
+                    .font(AppTypography.metric)
                     .monospacedDigit()
                     .foregroundStyle(AppTheme.burgundy)
                 Text("ngày bên nhau")
-                    .font(.system(size: 12))
+                    .font(AppTypography.caption)
                     .foregroundStyle(AppTheme.muted)
             }
 
@@ -100,7 +100,7 @@ struct RelationshipMilestonesView: View {
                 prepareDateEditor()
             } label: {
                 Label("Sửa ngày bắt đầu yêu", systemImage: "pencil")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(AppTypography.secondary.weight(.semibold))
                     .foregroundStyle(AppTheme.burgundy)
             }
             .buttonStyle(.plain)
@@ -119,14 +119,14 @@ struct RelationshipMilestonesView: View {
     private func durationUnit(value: Int, label: String) -> some View {
         VStack(spacing: 6) {
             Text(value.formatted())
-                .font(.system(size: 37, weight: .regular, design: .serif))
+                .font(AppTypography.display)
                 .monospacedDigit()
                 .foregroundStyle(AppTheme.burgundy)
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
 
             Text(label)
-                .font(.system(size: 8, weight: .semibold))
+                .font(AppTypography.caption.weight(.semibold))
                 .tracking(1.1)
                 .foregroundStyle(AppTheme.muted)
         }
@@ -136,7 +136,7 @@ struct RelationshipMilestonesView: View {
     private func milestoneList(_ duration: RelationshipDuration) -> some View {
         VStack(alignment: .leading, spacing: 11) {
             Text("CỘT MỐC TIẾP THEO")
-                .font(.system(size: 9, weight: .semibold))
+                .font(AppTypography.label)
                 .tracking(1.6)
                 .foregroundStyle(AppTheme.muted)
 
@@ -164,28 +164,28 @@ struct RelationshipMilestonesView: View {
     ) -> some View {
         HStack(spacing: 13) {
             Image(systemName: icon)
-                .font(.system(size: 17, weight: .regular))
+                .font(AppTypography.body)
                 .foregroundStyle(tint)
                 .frame(width: 42, height: 42)
                 .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 13))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 14, weight: .medium, design: .serif))
+                    .font(AppTypography.secondary.weight(.medium))
                     .foregroundStyle(AppTheme.charcoal)
 
                 Text(date.formatted(
                     .dateTime.locale(Locale(identifier: "vi_VN"))
                         .weekday(.wide).day().month(.wide).year()
                 ))
-                .font(.system(size: 10))
+                .font(AppTypography.caption)
                 .foregroundStyle(AppTheme.muted)
             }
 
             Spacer(minLength: 0)
 
             Text("SẮP TỚI")
-                .font(.system(size: 8, weight: .semibold))
+                .font(AppTypography.caption.weight(.semibold))
                 .tracking(0.7)
                 .foregroundStyle(AppTheme.muted)
         }
@@ -204,12 +204,12 @@ struct RelationshipMilestonesView: View {
                 .foregroundStyle(AppTheme.dustyRose)
 
             Text("Khi nào hai người bắt đầu yêu?")
-                .font(.system(size: 19, weight: .regular, design: .serif))
+                .font(AppTypography.sectionTitle)
                 .foregroundStyle(AppTheme.charcoal)
                 .multilineTextAlignment(.center)
 
             Text("Chọn ngày bắt đầu để xem đã bên nhau bao lâu và những kỷ niệm sắp tới.")
-                .font(.footnote)
+                .font(AppTypography.secondary)
                 .foregroundStyle(AppTheme.muted)
                 .multilineTextAlignment(.center)
 
@@ -217,7 +217,7 @@ struct RelationshipMilestonesView: View {
                 prepareDateEditor()
             } label: {
                 Label("Chọn ngày yêu", systemImage: "calendar")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(AppTypography.secondary.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 12)
@@ -244,7 +244,7 @@ struct RelationshipMilestonesView: View {
                 .tint(AppTheme.burgundy)
 
                 Text("Kỷ niệm tháng và năm được tính theo ngày lịch, với ngày cuối tháng thay thế khi tháng không có ngày tương ứng.")
-                    .font(.footnote)
+                    .font(AppTypography.secondary)
                     .foregroundStyle(AppTheme.muted)
                     .multilineTextAlignment(.center)
             }
