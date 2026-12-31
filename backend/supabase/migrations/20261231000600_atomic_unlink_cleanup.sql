@@ -28,6 +28,27 @@ create index if not exists couple_cleanup_jobs_oldest
   on public.couple_cleanup_jobs(created_at)
   where status in ('pending', 'processing');
 
+-- The caller can discover only their own unfinished cleanup IDs. The object
+-- paths, couple ID and other users' jobs are never returned to the client.
+create or replace function public.get_my_pending_couple_cleanup_jobs()
+returns setof uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $
+  select job.id
+  from public.couple_cleanup_jobs job
+  where job.requested_by = (select auth.uid())
+    and job.status in ('pending', 'processing')
+  order by job.created_at;
+$;
+
+revoke all on function public.get_my_pending_couple_cleanup_jobs()
+  from public, anon;
+grant execute on function public.get_my_pending_couple_cleanup_jobs()
+  to authenticated;
+
 -- A Storage upload takes a KEY SHARE lock on the couple row. The unlink RPC
 -- takes an UPDATE lock on the same row. This serializes uploads against unlink:
 -- an upload either commits before object enumeration, or is rejected after unlink.
