@@ -114,6 +114,10 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, url: URL
   if (path === "/v1/auth/verify-email" && request.method === "POST") return verifyEmail(request, env);
   if (path === "/v1/auth/password-reset/request" && request.method === "POST") return requestPasswordReset(request, env);
   if (path === "/v1/auth/password-reset/complete" && request.method === "POST") return completePasswordReset(request, env);
+  if (path === "/v1/auth/password/update" && request.method === "POST") {
+    const user = await requireUser(request, env);
+    return updatePassword(request, env, user);
+  }
 
   const user = await requireUser(request, env);
   if (path === "/v1/me" && request.method === "GET") return getProfile(env, user);
@@ -276,6 +280,14 @@ async function requestPasswordReset(request: Request, env: Env): Promise<Respons
   try { await sendEmail(env, email, "Khôi phục mật khẩu", token, "reset"); }
   catch { throw new Error("email_delivery_failed"); }
   return json({ accepted: true });
+}
+
+async function updatePassword(request: Request, env: Env, user: AuthUser): Promise<Response> {
+  const body = await bodyJson<{ password?: string }>(request);
+  const password = validatePassword(body.password);
+  await env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=?")
+    .bind(await hashPassword(password), new Date().toISOString(), user.id).run();
+  return json({ password_updated: true });
 }
 
 async function completePasswordReset(request: Request, env: Env): Promise<Response> {
