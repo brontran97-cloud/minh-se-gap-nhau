@@ -15,7 +15,7 @@ struct MomentsView: View {
     @State private var selectedImage: UIImage?
     @State private var isCameraPresented = false
     @State private var caption = ""
-    @State private var placeLabel = ""
+    @StateObject private var placeProvider = OneShotLocationProvider()
     @State private var sharesPlace = false
     @State private var moments: [LocalMoment] = []
     @State private var statusMessage: String?
@@ -157,23 +157,42 @@ struct MomentsView: View {
 
             Toggle(isOn: $sharesPlace.animation(.easeInOut(duration: 0.2))) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Label("Chia sẻ địa điểm", systemImage: "mappin.and.ellipse")
+                    Label("Chia sẻ vị trí hiện tại", systemImage: "mappin.and.ellipse")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(AppTheme.charcoal)
 
-                    Text("Chỉ đính kèm cho bài đăng này")
+                    Text("Chỉ lấy vị trí một lần cho ảnh này")
                         .font(.system(size: 9))
                         .foregroundStyle(AppTheme.muted)
                 }
             }
             .tint(AppTheme.burgundy)
+            .onChange(of: sharesPlace) { _, enabled in
+                if enabled {
+                    placeProvider.requestCurrentPlace()
+                } else {
+                    placeProvider.clear()
+                }
+            }
 
             if sharesPlace {
-                TextField("Tên địa điểm hoặc khu vực", text: $placeLabel)
+                TextField("Tên địa điểm hoặc khu vực", text: $placeProvider.placeLabel)
                     .font(.system(size: 12))
                     .padding(12)
                     .background(AppTheme.ivory, in: RoundedRectangle(cornerRadius: 13))
                     .foregroundStyle(AppTheme.charcoal)
+
+                if placeProvider.isLoading {
+                    Label("Đang xác định địa điểm…", systemImage: "location")
+                        .font(.system(size: 9))
+                        .foregroundStyle(AppTheme.muted)
+                }
+
+                if let errorMessage = placeProvider.errorMessage {
+                    Text(errorMessage)
+                        .font(.system(size: 9))
+                        .foregroundStyle(AppTheme.muted)
+                }
             }
 
             Button(action: publishLocalMoment) {
@@ -334,7 +353,8 @@ struct MomentsView: View {
 
     private func publishLocalMoment() {
         guard let selectedImage else { return }
-        let place = sharesPlace ? placeLabel.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let trimmedPlace = placeProvider.placeLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let place = sharesPlace && !trimmedPlace.isEmpty ? trimmedPlace : nil
         moments.insert(
             LocalMoment(
                 image: selectedImage,
@@ -346,7 +366,7 @@ struct MomentsView: View {
         self.selectedImage = nil
         selectedPhotoItem = nil
         caption = ""
-        placeLabel = ""
+        placeProvider.clear()
         sharesPlace = false
         statusMessage = "Đã thêm vào dòng khoảnh khắc trên thiết bị này."
     }
