@@ -3,7 +3,6 @@ options:
   bundleIdPrefix: vn.brontran
   deploymentTarget:
     iOS: "17.0"
-  developmentLanguage: vi
 settings:
   base:
     SWIFT_VERSION: "5.9"
@@ -24,5 +23,10 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Mình Sẽ Gặp Nhau
         INFOPLIST_KEY_UIUserInterfaceStyle: Automatic
         CODE_SIGN_STYLE: Automatic
-    scheme:
-      gatherCoverageData: true
+schemes:
+  MinsSeGapNhau:
+    build:
+      targets:
+        MinsSeGapNhau: all
+    test:
+      targets: []
