@@ -4,8 +4,7 @@ import SwiftUI
 struct MinsSeGapNhauApp: App {
     var body: some Scene {
         WindowGroup {
-            CountdownView()
-                .preferredColorScheme(.light)
+            AppTabView()
         }
     }
 }
