@@ -383,7 +383,7 @@ private struct EmailAuthenticationSheet: View {
                         throw EmailAuthenticationError.passwordMismatch
                     }
                     try await backend.createAccount(email: email, password: password)
-                    statusMessage = "Tài khoản đã được tạo. Hãy kiểm tra email để xác minh trước khi đăng nhập."
+                    statusMessage = "Nếu địa chỉ email này đủ điều kiện đăng ký, hướng dẫn xác minh sẽ được gửi đến hộp thư."
                     mode = .signIn
                     password = ""
                     confirmation = ""
