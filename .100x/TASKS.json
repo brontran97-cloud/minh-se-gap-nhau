@@ -11,7 +11,7 @@
       "title": "Finish current branch CI including final iOS XCTest",
       "status": "VERIFYING",
       "depends_on": [],
-      "current_evidence": "Cloudflare verification passed in run 53094176916 on f977e37329240bfd0fbbc9a4a4e5fa6e99bb7f8e. XcodeGen, widget metadata and iOS Simulator build passed; XCTest remained in progress at last read.",
+      "current_evidence": "Run #395 (53094176916) Cloudflare verification passed and iOS Simulator build passed; XCTest job was cancelled when newer commits superseded the run, not failed. Run #414 (53094695527) is pending for the latest checkpoint branch head.",
       "acceptance_criteria": [
         "Cloudflare verify job succeeds on current branch head",
         "iOS Simulator build succeeds on current branch head",
@@ -19,7 +19,7 @@
         "No High/Critical dependency audit findings",
         "No deployment or main-branch mutation is performed"
       ],
-      "next_action": "Poll run 53094176916; inspect XCTest logs if it fails."
+      "next_action": "Poll run #414; confirm iOS XCTest final result. If cancelled again, use the exact latest SHA and a single workflow attempt, avoiding additional commits during the run."
     },
     {
       "task_id": "MSGN-P1-001",
@@ -45,7 +45,8 @@
         "Hosted stale-refresh and password-reset race tests pass",
         "Independent security review or penetration test completed"
       ],
-      "next_action": "Update security review for migration 0005 and validate current CI, then schedule hosted security tests."
+      "next_action": "Update security review for migration 0005 and validate current CI, then schedule hosted security tests.",
+      "current_evidence": "Cloudflare verification passed on code snapshot f977e373 in run #395, including worker typecheck/build, audit and Workerd integration. Production D1 does not yet contain migrations 0004/0005, so this remains source/CI-verified, not live deployed."
     },
     {
       "task_id": "MSGN-P2-001",
@@ -71,7 +72,8 @@
         "Upload/unlink race and process interruption recover without orphaned media",
         "Unlink preserves personal account/avatar data while deleting all shared data"
       ],
-      "next_action": "Add invitation replay/concurrency and timezone tests; run hosted failure injection in a disposable environment."
+      "next_action": "Add invitation replay/concurrency and timezone tests; run hosted failure injection in a disposable environment.",
+      "current_evidence": "Workerd D1/R2/DO test stage passed in run #395 with migrations 0001–0006 and membership reactivation/history/media tests. Production D1 read-back confirms migrations 0003–0006 are not applied. Hosted concurrency/failure-injection remains unrun."
     },
     {
       "task_id": "MSGN-P3-001",
@@ -144,7 +146,7 @@
     {
       "task_id": "MSGN-100X-001",
       "title": "Maintain durable project checkpoint and evidence ledger",
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "depends_on": [],
       "acceptance_criteria": [
         ".100x/STATE.md reflects current verified repo/CI/resource state",
@@ -154,7 +156,8 @@
         ".100x/EVIDENCE.md records exact CI runs, test outcomes and unverified areas",
         "PR #2 description matches current state and remains Draft"
       ],
-      "next_action": "Create/read back all checkpoint files and reconcile PR #2 description."
+      "next_action": "Create a fresh checkpoint after every major milestone; on resume, reconcile live repo and CI before further writes.",
+      "current_evidence": "Created and read-back verified .100x/STATE.md, TASKS.json, RESOURCE_LEDGER.json, DECISIONS.md and EVIDENCE.md. Project continuation instructions stored in STATE.md."
     }
   ]
 }
