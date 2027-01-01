@@ -4,7 +4,7 @@ import Foundation
 import UIKit
 
 @MainActor
-final class CloudflareBackend: ObservableObject, ASWebAuthenticationPresentationContextProviding {
+final class CloudflareBackend: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
     enum State: Equatable {
         case localOnly
         case loading
@@ -25,6 +25,7 @@ final class CloudflareBackend: ObservableObject, ASWebAuthenticationPresentation
             client = nil
             isConfigured = false
             state = .localOnly
+            super.init()
             return
         }
 
@@ -32,6 +33,7 @@ final class CloudflareBackend: ObservableObject, ASWebAuthenticationPresentation
         client = apiClient
         isConfigured = true
         state = .loading
+        super.init()
         restoreTask = Task { [weak self, apiClient] in
             do {
                 if let user = try await apiClient.restoreSession() {
