@@ -425,7 +425,7 @@ async function login(request: Request, env: Env): Promise<Response> {
     await env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=? AND password_hash=?")
       .bind(upgradedHash, new Date().toISOString(), user.id, user.password_hash).run();
   }
-  return issueSession(env, { id: user.id, email: user.email });
+  return issueSession(env, { id: user.id, email: user.email, auth_version: user.auth_version });
 }
 
 async function signInApple(request: Request, env: Env): Promise<Response> {
