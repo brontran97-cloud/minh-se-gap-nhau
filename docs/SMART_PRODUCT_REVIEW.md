@@ -1,6 +1,6 @@
 # SMART Product and Engineering Review
 
-Review date: 2027-01-01
+Review date: 2027-01-01 (Cloudflare media lifecycle hardening)
 Product: Mình Sẽ Gặp Nhau
 Review scope: native iOS app, Cloudflare backend, data lifecycle, privacy, synchronization and MVP release readiness.
 
@@ -8,7 +8,7 @@ Review scope: native iOS app, Cloudflare backend, data lifecycle, privacy, synch
 
 The project has a coherent product proposition: a private, camera-first shared space for exactly two partners. The current branch contains the primary app screens and a Cloudflare backend implementation, and the latest CI run passes. The product is not release-ready because provider setup, deployed runtime verification, two-device acceptance and several data-lifecycle/security tests remain incomplete.
 
-The main delivery risk is not the UI. It is proving that authentication, pairing, realtime, private media and unlink remain correct under concurrency and failure.
+The main delivery risk is proving authentication, pairing, realtime, private media and unlink under concurrency and failure. Source hardening now adds couple-scoped media serialization, durable upload intents and retryable per-object cleanup; hosted failure-injection and two-device evidence remain outstanding.
 
 ## Feature inventory
 
@@ -23,10 +23,10 @@ The main delivery risk is not the UI. It is proving that authentication, pairing
 | Reunion countdown | Shared date API and local widget snapshot | No two-device runtime test | PARTIAL |
 | Relationship milestones | Date-only shared value and calendar calculation | Unit tests exist; no two-device test | PARTIAL |
 | Camera-first Moments | AVFoundation capture, review, private upload/feed | No live R2 test | PARTIAL |
-| Moments deletion | Owner-scoped API exists | R2 failure/retry not proven | HIGH RISK |
+| Moments deletion | Owner-scoped API, D1 cleanup outbox, leases and backoff | CI schema/policy tests pending | PARTIAL – runtime failure injection required |
 | Shared history | D1 history triggers and read API | No hosted verification | PARTIAL |
 | Realtime | Couple-specific Durable Object room | No reconnect/two-device test | PARTIAL |
-| Unlink and shared-data cleanup | D1 deletion batch, R2 cleanup job and Cron retry | No injected-failure acceptance test | HIGH RISK |
+| Unlink and shared-data cleanup | Couple gate, serialized media operations, upload-intent recovery, R2 prefix job | Source/CI checks pending | PARTIAL – concurrency acceptance required |
 | Widgets | WidgetKit target and App Group snapshot | Build passes; physical device not tested | PARTIAL |
 | Notifications | Preferences/product requirements exist | Not implemented end-to-end | NOT IMPLEMENTED |
 | Accessibility and camera permissions | SwiftUI semantic styles and permission handling exist | No physical-device audit | NOT ASSESSED |
@@ -55,17 +55,17 @@ The main delivery risk is not the UI. It is proving that authentication, pairing
 - Fix in current branch: require `alg=HS256`, `typ=JWT`, UUID subject, email, valid issued-at and expiry claims.
 - Verification required: positive and malformed-header/claim tests.
 
-### F-04 — Moment deletion does not wait for R2 deletion
-- Severity: High
-- Evidence: `deleteMoment` soft-deletes metadata and schedules R2 deletion with `waitUntil`, then immediately reports success.
-- Impact: a failed R2 delete can leave a private orphan object with no dedicated retry record.
-- Recommended fix: persist per-object media cleanup jobs and process them idempotently from the existing Cron worker. Do not report media deletion complete until R2 confirms it.
+### F-04 — Moment deletion R2 failure recovery
+- Severity: High before fix; source remediation implemented
+- Evidence: the previous handler soft-deleted metadata and scheduled R2 deletion with `waitUntil`, without a durable retry record.
+- Fix in current source: D1 metadata deletion and per-object cleanup-job insertion are committed together. R2 deletion is attempted immediately; failures retain a D1 job with unique object key, processing lease, attempt count and exponential backoff. Cron and the authenticated retry endpoint process outstanding jobs.
+- Remaining verification: inject R2 delete failures and prove the job completes after recovery; verify private media remains inaccessible while pending.
 
-### F-05 — Upload/unlink concurrency is not proven safe
-- Severity: High
-- Evidence: Moment upload checks active membership, writes R2, then inserts D1 metadata; unlink can delete membership and run prefix cleanup between these operations.
-- Impact: an upload racing with unlink can create an object after the cleanup job has already listed the prefix.
-- Recommended fix: introduce a couple-scoped serialization/lease protocol or a durable upload-intent record, and make cleanup wait until in-flight uploads are closed. Add an injected race test.
+### F-05 — Upload/unlink concurrency
+- Severity: High before fix; source remediation implemented
+- Evidence: the previous Worker wrote R2 and D1 in separate operations while unlink could delete membership and sweep the prefix concurrently.
+- Fix in current source: CoupleRealtimeRoom serializes Moment create/delete, alarm recovery and unlink close operations. Unlink closes the couple media gate before the D1 transaction. Uploads write a durable DO upload intent before R2; alarm recovery checks D1 before deleting or clearing the intent. If unlink's D1 transaction fails, the gate reopens only after active membership is confirmed.
+- Remaining verification: run concurrent upload/unlink and process-crash failure-injection tests against a disposable Cloudflare environment.
 
 ### F-06 — Authentication abuse controls are not explicit
 - Severity: Medium
@@ -73,11 +73,10 @@ The main delivery risk is not the UI. It is proving that authentication, pairing
 - Impact: brute-force, enumeration and email-abuse exposure.
 - Recommended fix: configure Cloudflare rate limiting for auth routes; use generic account-existence responses and monitor abuse. Confirm plan/limits before enabling public onboarding.
 
-### F-07 — Public Worker URL was disabled
-- Severity: High (availability)
-- Evidence: Cloudflare API reported workers.dev `enabled=false`.
-- Fix: workers.dev subdomain was enabled and read back as `enabled=true`.
-- Verification required: independent HTTP GET to `/health` and authenticated endpoint smoke tests. The web fetch attempt could not access the endpoint, so runtime HTTP is still NOT VERIFIED.
+### F-07 — Public Worker URL availability
+- Severity: Resolved
+- Evidence: Cloudflare API read-back confirmed workers.dev enabled. Live `GET /health` returned HTTP 200; unauthenticated `GET /v1/me` returned HTTP 401 `authentication_required`.
+- Scope: these checks prove the deployed version's routing and auth gate only. They do not prove the latest un-deployed source changes.
 
 ## SMART delivery goals
 
@@ -125,13 +124,11 @@ The main delivery risk is not the UI. It is proving that authentication, pairing
 
 ## Prioritized next actions
 
-1. Verify public Worker HTTP health and protected-route behavior.
-2. Add backend integration tests for JWT, request-size bounds, pairing races, history idempotency and cleanup retry.
-3. Implement durable per-Moment R2 deletion jobs.
-4. Implement upload/unlink concurrency protection and failure-injection tests.
-5. Configure Cloudflare rate limits for public auth routes.
-6. Run two-account/two-device tests for profile isolation, pairing, realtime, Moments, countdown and unlink.
-7. Complete provider credentials, email sender, App Store signing and physical-device QA.
+1. Run backend integration/failure-injection tests for R2 delete failure, DO upload-intent recovery and upload/unlink races.
+2. Verify migration 0003 against the actual D1 environment before deploying the Worker version that depends on it.
+3. Configure Cloudflare rate limits for public auth routes.
+4. Run two-account/two-device tests for profile isolation, pairing, realtime, Moments, countdown and unlink.
+5. Complete provider credentials, email sender, App Store signing and physical-device QA.
 
 ## SMART scorecard
 
