@@ -47,12 +47,10 @@ function createHeaders(coupleId: string, userId: string): Headers {
 
 describe("Couple-scoped media lifecycle", () => {
   it("applies the durable cleanup schema and enforces idempotent object keys", async () => {
-    const columns = await env.DB.prepare("PRAGMA table_info(media_cleanup_jobs)")
-      .all<{ name: string }>();
-    const columnNames = (columns.results ?? []).map((column) => column.name);
-    expect(columnNames).toContain("lease_until");
-    expect(columnNames).toContain("next_attempt_at");
-    expect(columnNames).toContain("completed_at");
+    const schema = await env.DB.prepare(
+      "SELECT lease_until,next_attempt_at,completed_at FROM media_cleanup_jobs LIMIT 0"
+    ).all();
+    expect(schema.success).toBe(true);
 
     const now = new Date().toISOString();
     const objectKey = "moments/schema-test/duplicate.jpg";
