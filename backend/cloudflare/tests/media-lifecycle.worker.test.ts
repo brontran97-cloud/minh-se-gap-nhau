@@ -56,7 +56,7 @@ describe("Couple-scoped media lifecycle", () => {
     });
 
     expect(created.status).toBe(201);
-    const moment = await created.json<{ id: string; storage_key: string }>();
+    const moment = await created.json() as { id: string; storage_key: string };
     expect(await env.MEDIA.head(moment.storage_key)).not.toBeNull();
 
     const deleted = await room.fetch("https://couple.internal/internal/moments/delete/" + moment.id, {
@@ -64,7 +64,7 @@ describe("Couple-scoped media lifecycle", () => {
       headers: { "X-Couple-Id": coupleId, "X-Actor-Id": userId }
     });
     expect(deleted.status).toBe(200);
-    const result = await deleted.json<{ deleted: boolean; media_cleanup_complete: boolean }>();
+    const result = await deleted.json() as { deleted: boolean; media_cleanup_complete: boolean };
     expect(result.deleted).toBe(true);
     expect(result.media_cleanup_complete).toBe(true);
     expect(await env.MEDIA.head(moment.storage_key)).toBeNull();
@@ -132,7 +132,7 @@ describe("Couple-scoped media lifecycle", () => {
       body: jpeg
     });
     expect(created.status).toBe(201);
-    const moment = await created.json<{ id: string; storage_key: string }>();
+    const moment = await created.json() as { id: string; storage_key: string };
 
     await runInDurableObject(room, async (_instance, state) => {
       await state.storage.put("upload:" + moment.id, {
