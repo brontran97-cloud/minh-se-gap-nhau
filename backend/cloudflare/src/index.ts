@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { isTokenVersionCurrent } from "./auth-version";
 import { hashPassword, needsPasswordRehash, verifyPassword } from "./password-hasher";
 import { readPrivateMedia } from "./media-access";
 import { enforceIdentityRateLimit, enforceRequestRateLimit, type RateLimitBinding } from "./rate-limit";
@@ -27,6 +28,7 @@ interface Env extends MediaCleanupEnvironment {
 interface AuthUser {
   id: string;
   email: string;
+  auth_version?: number;
 }
 
 interface JwtClaims {
@@ -36,6 +38,7 @@ interface JwtClaims {
   aud: string;
   iat: number;
   exp: number;
+  auth_version?: number;
 }
 
 interface CoupleRow {
@@ -408,8 +411,8 @@ async function login(request: Request, env: Env): Promise<Response> {
     return json({ error: "rate_limit_exceeded" }, 429);
   }
   const user = await env.DB.prepare(
-    "SELECT id,email,password_hash,email_verified_at,disabled_at FROM users WHERE email = ?"
-  ).bind(email).first<{ id: string; email: string; password_hash: string | null; email_verified_at: string | null; disabled_at: string | null }>();
+    "SELECT id,email,password_hash,email_verified_at,disabled_at,auth_version FROM users WHERE email = ?"
+  ).bind(email).first<{ id: string; email: string; password_hash: string | null; email_verified_at: string | null; disabled_at: string | null; auth_version: number }>();
   // Perform the same current-cost KDF for unknown accounts to reduce timing-based account enumeration.
   const verified = await verifyPassword(password, user?.password_hash ?? DUMMY_PASSWORD_HASH);
   if (!user || !user.password_hash || !verified) {
@@ -525,7 +528,7 @@ async function exchangeGoogleOAuth(request: Request, env: Env): Promise<Response
     "UPDATE oauth_codes SET consumed_at=? WHERE code_hash=? AND state_hash=? AND consumed_at IS NULL AND expires_at>? RETURNING user_id"
   ).bind(now, codeHash, stateHash, now).first<{ user_id: string }>();
   if (!claimed) return json({ error: "google_oauth_code_expired_or_used" }, 401);
-  const user = await env.DB.prepare("SELECT id,email FROM users WHERE id=? AND disabled_at IS NULL")
+  const user = await env.DB.prepare("SELECT id,email,auth_version FROM users WHERE id=? AND disabled_at IS NULL")
     .bind(claimed.user_id).first<AuthUser>();
   if (!user) return json({ error: "account_disabled" }, 403);
   const refreshToken = randomToken(48);
@@ -549,7 +552,7 @@ async function refreshSession(request: Request, env: Env): Promise<Response> {
     "UPDATE sessions SET revoked_at=? WHERE refresh_token_hash=? AND revoked_at IS NULL AND expires_at>? RETURNING user_id"
   ).bind(now, hash, now).first<{ user_id: string }>();
   if (!consumed) return json({ error: "invalid_refresh_token" }, 401);
-  const user = await env.DB.prepare("SELECT id,email FROM users WHERE id=? AND disabled_at IS NULL")
+  const user = await env.DB.prepare("SELECT id,email,auth_version FROM users WHERE id=? AND disabled_at IS NULL")
     .bind(consumed.user_id).first<AuthUser>();
   if (!user) return json({ error: "account_disabled" }, 403);
   const nextRefresh = randomToken(48);
@@ -610,7 +613,7 @@ async function updatePassword(request: Request, env: Env, user: AuthUser): Promi
   const password = validatePassword(body.password);
   const now = new Date().toISOString();
   await env.DB.batch([
-    env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=?")
+    env.DB.prepare("UPDATE users SET password_hash=?,auth_version=auth_version+1,updated_at=? WHERE id=?")
       .bind(await hashPassword(password), now, user.id),
     env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL")
       .bind(now, user.id)
@@ -630,7 +633,7 @@ async function completePasswordReset(request: Request, env: Env): Promise<Respon
   ).bind(now, tokenHash, now).first<{ user_id: string }>();
   if (!token) return json({ error: "reset_token_invalid_or_expired" }, 400);
   await env.DB.batch([
-    env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=?").bind(passwordHash, now, token.user_id),
+    env.DB.prepare("UPDATE users SET password_hash=?,auth_version=auth_version+1,updated_at=? WHERE id=?").bind(passwordHash, now, token.user_id),
     env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(now, token.user_id)
   ]);
   return json({ password_updated: true });
@@ -941,10 +944,12 @@ async function requireUser(request: Request, env: Env): Promise<AuthUser> {
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token) throw new Error("authentication_required");
   const claims = await verifyAccessToken(env, token);
-  const user = await env.DB.prepare("SELECT id,email,disabled_at FROM users WHERE id=?")
-    .bind(claims.sub).first<{ id: string; email: string; disabled_at: string | null }>();
-  if (!user || user.disabled_at) throw new Error("authentication_required");
-  return { id: user.id, email: user.email };
+  const user = await env.DB.prepare("SELECT id,email,disabled_at,auth_version FROM users WHERE id=?")
+    .bind(claims.sub).first<{ id: string; email: string; disabled_at: string | null; auth_version: number }>();
+  if (!user || user.disabled_at || !isTokenVersionCurrent(claims.auth_version, user.auth_version)) {
+    throw new Error("authentication_required");
+  }
+  return { id: user.id, email: user.email, auth_version: user.auth_version };
 }
 
 async function issueSession(env: Env, user: AuthUser): Promise<Response> {
@@ -958,7 +963,7 @@ async function issueSession(env: Env, user: AuthUser): Promise<Response> {
 async function createAccessToken(env: Env, user: AuthUser): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const header = base64Url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-  const payload: JwtClaims = { sub: user.id, email: user.email, iss: ISSUER, aud: "minh-se-gap-nhau-ios", iat: now, exp: now + ACCESS_TOKEN_SECONDS };
+  const payload: JwtClaims = { sub: user.id, email: user.email, iss: ISSUER, aud: "minh-se-gap-nhau-ios", iat: now, exp: now + ACCESS_TOKEN_SECONDS, auth_version: user.auth_version ?? 0 };
   const encoded = base64Url(JSON.stringify(payload));
   const input = header + "." + encoded;
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.JWT_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -981,7 +986,8 @@ async function verifyAccessToken(env: Env, token: string): Promise<JwtClaims> {
         || claims.iss !== ISSUER || claims.aud !== "minh-se-gap-nhau-ios"
         || !Number.isFinite(claims.iat) || claims.iat > now + 60
         || !Number.isFinite(claims.exp) || claims.exp <= now
-        || claims.exp - claims.iat > ACCESS_TOKEN_SECONDS + 60) {
+        || claims.exp - claims.iat > ACCESS_TOKEN_SECONDS + 60
+        || (claims.auth_version !== undefined && (!Number.isInteger(claims.auth_version) || claims.auth_version < 0))) {
       throw new Error("authentication_required");
     }
     return claims;
@@ -1040,12 +1046,12 @@ async function verifyIdentityToken(token: string, provider: "apple" | "google", 
 
 async function findOrCreateOAuthUser(env: Env, provider: "apple" | "google", subject: string, emailValue: string, emailVerified: boolean): Promise<AuthUser> {
   const column = provider === "apple" ? "apple_subject" : "google_subject";
-  const existing = await env.DB.prepare("SELECT id,email FROM users WHERE " + column + "=?").bind(subject).first<{ id: string; email: string }>();
+  const existing = await env.DB.prepare("SELECT id,email,auth_version FROM users WHERE " + column + "=?").bind(subject).first<AuthUser>();
   if (existing) return existing;
   if (!emailValue) throw new Error("oauth_email_required");
   if (!emailVerified) throw new Error("oauth_email_not_verified");
   const email = normalizeEmail(emailValue);
-  const emailOwner = await env.DB.prepare("SELECT id,email FROM users WHERE email=?").bind(email).first<{ id: string; email: string }>();
+  const emailOwner = await env.DB.prepare("SELECT id,email,auth_version FROM users WHERE email=?").bind(email).first<AuthUser>();
   if (emailOwner) {
     if (!emailVerified) throw new Error("oauth_email_not_verified");
     await env.DB.prepare("UPDATE users SET " + column + "=?,email_verified_at=COALESCE(email_verified_at,?),updated_at=? WHERE id=?")
@@ -1060,7 +1066,7 @@ async function findOrCreateOAuthUser(env: Env, provider: "apple" | "google", sub
     env.DB.prepare("INSERT INTO profiles (user_id,display_name,updated_at) VALUES (?,?,?)")
       .bind(id, email.split("@")[0].slice(0, 40) || "Bạn", now)
   ]);
-  return { id, email };
+  return { id, email, auth_version: 0 };
 }
 
 async function sendEmail(env: Env, to: string, subject: string, token: string, purpose: "verify" | "reset"): Promise<void> {
