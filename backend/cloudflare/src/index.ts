@@ -347,6 +347,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, url: URL
   if (path === "/v1/me" && request.method === "PATCH") return saveProfile(request, env, user);
   if (path === "/v1/me/avatar" && request.method === "POST") return uploadProfileAvatar(request, env, user);
   if (path === "/v1/me/avatar" && request.method === "DELETE") return deleteProfileAvatar(env, user);
+  if (path === "/v1/me/location" && request.method === "PUT") return saveProfileLocation(request, env, user, ctx);
+  if (path === "/v1/me/location" && request.method === "DELETE") return deleteProfileLocation(env, user, ctx);
   if (path === "/v1/couples" && request.method === "POST") return createCouple(env, user);
   if (path === "/v1/couples/me" && request.method === "GET") return currentCouple(env, user);
   if (path === "/v1/couples/me" && request.method === "DELETE") return unlinkCouple(env, user, ctx);
@@ -656,8 +658,94 @@ async function completePasswordReset(request: Request, env: Env): Promise<Respon
 async function getProfile(env: Env, user: AuthUser): Promise<Response> {
   const profile = await env.DB.prepare(
     "SELECT user_id,display_name,avatar_key FROM profiles WHERE user_id=?"
+  ).bind(user.id).first<Record<string, unknown>>();
+  if (!profile) return json({ user: { id: user.id, email: user.email }, profile: null });
+  const location = await env.DB.prepare(
+    "SELECT city,region,country,country_code,latitude,longitude,time_zone_id,updated_at FROM profile_locations WHERE user_id=?"
   ).bind(user.id).first();
-  return json({ user: { id: user.id, email: user.email }, profile });
+  return json({ user: { id: user.id, email: user.email }, profile: { ...profile, location: location ?? null } });
+}
+
+async function saveProfileLocation(
+  request: Request,
+  env: Env,
+  user: AuthUser,
+  ctx: ExecutionContext
+): Promise<Response> {
+  const body = await bodyJson<{
+    city?: unknown;
+    region?: unknown;
+    country?: unknown;
+    country_code?: unknown;
+    latitude?: unknown;
+    longitude?: unknown;
+    time_zone_id?: unknown;
+  }>(request);
+  const city = String(body.city ?? "").trim();
+  const regionValue = String(body.region ?? "").trim();
+  const country = String(body.country ?? "").trim();
+  const countryCode = String(body.country_code ?? "").trim().toUpperCase();
+  const timeZoneID = String(body.time_zone_id ?? "").trim();
+  const latitude = Number(body.latitude);
+  const longitude = Number(body.longitude);
+  const roundedLatitude = Math.round(latitude * 100) / 100;
+  const roundedLongitude = Math.round(longitude * 100) / 100;
+
+  if (
+    city.length < 1 || city.length > 100 ||
+    regionValue.length > 100 ||
+    country.length < 1 || country.length > 100 ||
+    !/^[A-Z]{2}$/.test(countryCode) ||
+    !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+    latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180 ||
+    Math.abs(latitude - roundedLatitude) > 0.000001 ||
+    Math.abs(longitude - roundedLongitude) > 0.000001 ||
+    !isValidIanaTimeZone(timeZoneID)
+  ) {
+    return json({ error: "invalid_profile_location" }, 400);
+  }
+
+  const profile = await env.DB.prepare("SELECT user_id FROM profiles WHERE user_id=?")
+    .bind(user.id).first();
+  if (!profile) return json({ error: "profile_not_found" }, 404);
+
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO profile_locations (user_id,city,region,country,country_code,latitude,longitude,time_zone_id,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET city=excluded.city,region=excluded.region,country=excluded.country,country_code=excluded.country_code,latitude=excluded.latitude,longitude=excluded.longitude,time_zone_id=excluded.time_zone_id,updated_at=excluded.updated_at"
+  ).bind(
+    user.id, city, regionValue || null, country, countryCode,
+    roundedLatitude, roundedLongitude, timeZoneID, now
+  ).run();
+
+  const membership = await activeMembership(env, user.id);
+  if (membership) {
+    ctx.waitUntil(publish(env, membership.couple_id, {
+      type: "profile_location_changed",
+      coupleId: membership.couple_id,
+      actorId: user.id,
+      createdAt: now
+    }));
+  }
+  return getProfile(env, user);
+}
+
+async function deleteProfileLocation(
+  env: Env,
+  user: AuthUser,
+  ctx: ExecutionContext
+): Promise<Response> {
+  const now = new Date().toISOString();
+  await env.DB.prepare("DELETE FROM profile_locations WHERE user_id=?").bind(user.id).run();
+  const membership = await activeMembership(env, user.id);
+  if (membership) {
+    ctx.waitUntil(publish(env, membership.couple_id, {
+      type: "profile_location_changed",
+      coupleId: membership.couple_id,
+      actorId: user.id,
+      createdAt: now
+    }));
+  }
+  return getProfile(env, user);
 }
 
 async function saveProfile(request: Request, env: Env, user: AuthUser): Promise<Response> {
@@ -784,7 +872,28 @@ async function currentCouple(env: Env, user: AuthUser): Promise<Response> {
   const row = await env.DB.prepare(
     "SELECT cm.couple_id,COUNT(m.user_id) AS member_count FROM couple_members cm JOIN couple_members m ON m.couple_id=cm.couple_id AND m.is_active=1 WHERE cm.user_id=? AND cm.is_active=1 GROUP BY cm.couple_id LIMIT 1"
   ).bind(user.id).first<CoupleRow>();
-  return json({ membership: row ?? null });
+  if (!row) return json({ membership: null });
+
+  // Location is disclosed only to the two active members of this couple.
+  // No email, street address or precise device coordinate is included.
+  const result = await env.DB.prepare(
+    "SELECT cm.user_id,p.display_name,pl.city,pl.region,pl.country,pl.country_code,pl.latitude,pl.longitude,pl.time_zone_id,pl.updated_at AS location_updated_at FROM couple_members cm JOIN profiles p ON p.user_id=cm.user_id LEFT JOIN profile_locations pl ON pl.user_id=cm.user_id WHERE cm.couple_id=? AND cm.is_active=1 ORDER BY cm.joined_at ASC"
+  ).bind(row.couple_id).all<Record<string, unknown>>();
+  const members = (result.results ?? []).map((member) => ({
+    user_id: member.user_id,
+    display_name: member.display_name,
+    location: member.city ? {
+      city: member.city,
+      region: member.region,
+      country: member.country,
+      country_code: member.country_code,
+      latitude: member.latitude,
+      longitude: member.longitude,
+      time_zone_id: member.time_zone_id,
+      updated_at: member.location_updated_at
+    } : null
+  }));
+  return json({ membership: { ...row, members } });
 }
 
 async function createInvitation(env: Env, user: AuthUser): Promise<Response> {

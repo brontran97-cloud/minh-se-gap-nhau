@@ -173,3 +173,40 @@ The main delivery risk is proving authentication, pairing, realtime, private med
 | Time-bound | 2/5 | Milestones are now defined as release gates, but external credentials and physical-device availability determine exact calendar dates. |
 
 Overall: 18/25. This is a focused MVP with credible source-level progress, but its proof of runtime correctness and privacy guarantees is not yet sufficient for release.
+
+
+## SMART feature addition — Profile location, timezone and distance
+
+### Product contract
+
+A user can select and update their current city/locality and country in their personal profile. After pairing, both active members can see each other's selected city, country, IANA timezone and current local time, plus an approximate straight-line distance when both locations are available.
+
+The feature does not publish a street address or precise GPS position. MapKit search is user-initiated; coordinates are rounded to two decimal places before upload. There is no background tracking or location history. Users can remove their shared profile location at any time.
+
+### State and business rules
+
+- `not_set`: no profile location exists; show a clear empty state and do not infer a partner location.
+- `selected_locally`: user selected a MapKit locality; do not show success until the Worker confirms persistence.
+- `shared`: validated profile location is stored for the authenticated account and is visible only to the other active member of the same couple.
+- `removed`: the profile location row is deleted; partner clients receive an invalidation and refetch.
+- Unpaired users can read and update only their own location. Couple membership is derived server-side; clients cannot pass a couple ID to read someone else's location.
+- Unlink revokes partner access but preserves each account's personal location record.
+- Distance is computed only when both members have valid coarse coordinates. The UI labels it as approximate straight-line distance.
+- Timezone is an IANA identifier selected from the resolved MapKit place. Local time and offset are recalculated for the current date, including daylight-saving changes.
+
+### SMART acceptance criteria
+
+**Specific:** add location editing to Profile and a two-member location/timezone summary to Pairing.  
+**Measurable:** one location record per account; only two current members can read the pair summary; coordinates are rounded to 0.01 degrees; no email or street fields are returned; distance and timezone results pass deterministic unit tests.  
+**Achievable:** use MapKit place search, the existing Cloudflare Worker/D1 authentication boundary, and the existing Durable Object invalidation channel.  
+**Relevant:** helps long-distance partners understand where the other person is, the time at their location, and the approximate separation without live tracking.  
+**Time-bound:** complete source implementation and automated tests before the next iOS preview milestone; require two-device acceptance before release.
+
+### Required verification
+
+- Valid city/country selection saves and reappears after app restart.
+- Reject malformed country codes, out-of-range coordinates, coordinates more precise than two decimals, and invalid IANA timezone identifiers.
+- A paired partner can see both coarse locations; an outsider and an unpaired account cannot.
+- Clearing a location removes it from the partner view after realtime invalidation/refetch.
+- Unlink immediately removes partner visibility while preserving the owner's personal location row.
+- Haversine distance handles same-point, short and long distances; timezone comparison handles equal zones, different zones with equal current offsets, and daylight-saving date changes.

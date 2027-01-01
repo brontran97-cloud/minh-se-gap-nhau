@@ -56,6 +56,7 @@ All identifiers are UUID strings and timestamps are UTC ISO-8601 strings.
 - users: email, password hash, Apple subject, Google subject, email verification state and account lifecycle.
 - sessions: hashed refresh tokens, expiry and revocation timestamps.
 - profiles: per-account display name and private avatar object key.
+- profile_locations: optional personal location record containing city/locality, administrative region, country and ISO country code, coarse two-decimal coordinates, IANA timezone identifier and update timestamp. It is preserved on unlink.
 - email_tokens: hashed, expiring, single-use verification and password-reset tokens.
 - oauth_states and oauth_codes: short-lived PKCE state and one-time native app exchange codes.
 
@@ -134,3 +135,17 @@ A cleanup receipt records the requesting account, couple identifier, status, att
 - Google OAuth requires a client ID and client secret from the owner's Google Cloud project.
 - Email/password verification and password recovery require a configured outbound email sender. Cloudflare Email Service needs a verified sending domain; arbitrary recipient delivery is not available on Workers Free.
 - No hosted two-account/device acceptance test is complete until Apple/Google credentials and email delivery are configured and the iOS build passes.
+
+
+## Profile location, timezone and partner distance
+
+- Each account may manually select a city or locality from MapKit search. A profile location is personal profile data, not couple-owned data.
+- Store only city/locality, administrative region, country name and ISO country code, a latitude/longitude rounded to two decimal places, an IANA timezone identifier, and the update timestamp.
+- Never persist a street address, building number, exact GPS coordinate, background location stream, or location history for this feature.
+- `PUT /v1/me/location` and `DELETE /v1/me/location` are authenticated self-service routes. The Worker validates the country code, coordinate ranges and coarse coordinate precision, and IANA timezone identifier.
+- `GET /v1/couples/me` returns the two active members' public-to-partner profile fields and optional coarse location only to an authenticated member of that active couple. It never returns member email addresses.
+- The iOS client calculates approximate straight-line distance with the Haversine formula. The UI must label this as an estimate, not road or travel distance.
+- The client calculates each member's current local clock and UTC offset from the stored IANA timezone at render time, so daylight-saving transitions are respected.
+- Location changes publish an invalidation event only; the event contains no location payload. Both clients then refetch canonical membership data.
+- On unlink, access to the former partner's location is revoked with couple membership. The user's own profile location is preserved, like their display name and avatar, because it is personal account data.
+- Location selection is user-initiated. No background tracking, automatic periodic updates, or location history is implemented.
