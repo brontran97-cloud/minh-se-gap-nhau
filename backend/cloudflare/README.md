@@ -35,6 +35,8 @@ Required bindings:
 - `DB`: D1 database `minh-se-gap-nhau-db`.
 - `MEDIA`: private R2 bucket `minh-se-gap-nhau-media`.
 - `REALTIME`: Durable Object namespace for `CoupleRealtimeRoom`.
+- `AUTH_IP_LIMITER`: Cloudflare Rate Limiting binding keyed by request path and `CF-Connecting-IP`.
+- `AUTH_IDENTITY_LIMITER`: Cloudflare Rate Limiting binding keyed by SHA-256 of normalized email/identity.
 - `JWT_SECRET`: secret text with at least 32 random bytes.
 - `APPLE_CLIENT_ID`: Apple Sign In audience / bundle identifier.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`: Google OAuth Authorization Code + PKCE.
@@ -59,6 +61,18 @@ Never expose Worker secrets or provider credentials to the iOS app or source con
 
 All couple-scoped routes derive membership from the authenticated user. The client cannot select an arbitrary couple ID to access another space.
 
+## Authentication and privacy controls
+
+- New passwords are stored using PBKDF2-HMAC-SHA256 with 600,000 iterations, a random 16-byte salt and a 32-byte derived key. Existing 120,000-iteration hashes remain verifiable and are upgraded on successful login.
+- Password reset/change increments the account auth_version and revokes refresh sessions. Each authenticated request compares the JWT version with D1, invalidating previously issued access tokens immediately.
+- Registration uses a generic accepted response to avoid disclosing existing email addresses. Unknown-account login performs a fixed-cost dummy KDF.
+- Auth requests use Cloudflare Rate Limiting bindings: 30 requests/minute per route/IP and 5 requests/minute per hashed identity for registration, login and password-reset requests. Counters are approximate and location-scoped; they are an abuse-control layer, not a strict global quota.
+- Private Moment media requires a current, non-deleted D1 Moment record and active couple membership. Profile media requires the current avatar key and the owner or active partner membership.
+- Google sign-in is Authorization Code + PKCE with one-time state, nonce and exchange code; the direct nonce-free ID-token endpoint has been removed.
+- Email verification and password-reset tokens are consumed with conditional D1 updates so only one request can redeem each token.
+
+See docs/SECURITY_REVIEW.md for the findings, evidence, residual risks and remaining release gates. This is a self-review, not an independent penetration test.
+
 ## Known implementation boundaries
 
 - Email/password registration and recovery fail closed until a working verified sender is configured. Check current Cloudflare Email Service plan and recipient restrictions before enabling public registration.
@@ -77,7 +91,7 @@ The current implementation follows a couple-scoped media lifecycle:
 - `CoupleRealtimeRoom` serializes Moment create/delete, upload-intent recovery and unlink-close operations for one couple.
 - `src/media-cleanup.ts` owns the D1 cleanup outbox, R2 deletion, lease claims and retry orchestration.
 - `src/cleanup-policy.ts` owns deterministic lease duration and bounded exponential retry backoff.
-- `migrations/0003_durable_media_cleanup.sql` adds per-object cleanup jobs and reclaimable leases.
+- `migrations/0003_durable_media_cleanup.sql` adds per-object cleanup jobs and reclaimable leases; `migrations/0004_auth_version.sql` adds access-token version revocation.
 - `tests/schema-acceptance.sql` validates D1 schema, object-key idempotency, lease claims and retry scheduling.
 - `tests/cleanup-policy.test.ts` validates lease and retry policy.
 
