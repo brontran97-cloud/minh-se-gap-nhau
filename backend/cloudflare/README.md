@@ -54,3 +54,22 @@ All couple-scoped routes derive membership from the authenticated user. The clie
 - Worker URL is `https://minh-se-gap-nhau-api.brontran97.workers.dev`. The workers.dev subdomain has been enabled; HTTP health and authenticated runtime flows still require independent verification.
 - D1 schema and Worker API have passed the latest CI type-check/build and SQLite migration validation. This does not replace deployed integration tests.
 - Two-account/two-device synchronization, R2 media privacy and unlink/retry acceptance tests are not yet complete.
+
+
+## Media lifecycle architecture
+
+The current implementation follows a couple-scoped media lifecycle:
+
+- `src/index.ts` is the Worker composition root and owns authenticated HTTP routes.
+- `CoupleRealtimeRoom` serializes Moment create/delete, upload-intent recovery and unlink-close operations for one couple.
+- `src/media-cleanup.ts` owns the D1 cleanup outbox, R2 deletion, lease claims and retry orchestration.
+- `src/cleanup-policy.ts` owns deterministic lease duration and bounded exponential retry backoff.
+- `migrations/0003_durable_media_cleanup.sql` adds per-object cleanup jobs and reclaimable leases.
+- `tests/schema-acceptance.sql` validates D1 schema, object-key idempotency, lease claims and retry scheduling.
+- `tests/cleanup-policy.test.ts` validates lease and retry policy.
+
+Uploads persist a Durable Object write-ahead intent before the R2 write. The DO alarm checks D1 before deciding whether an R2 object is committed or must be removed. Moment deletion writes a D1 cleanup job atomically with the soft-delete, attempts R2 deletion immediately and retries failed deletes with a lease and backoff. Unlink closes the couple media gate before deleting shared D1 rows and sweeping the couple R2 prefix.
+
+Architecture patterns were adapted from the MIT-licensed [D1 + R2 starter](https://github.com/j-256/d1-r2-starter-wrangler): service boundaries, separation of metadata from binary storage, compensating actions and failure-oriented tests. No source files were copied.
+
+Before deployment, apply migrations in order and run `npm run typecheck`, `npm test` and the SQLite migration acceptance step in CI. The currently deployed Worker has not yet received this latest source revision.
