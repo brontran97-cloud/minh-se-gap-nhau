@@ -40,6 +40,10 @@ The five-minute Worker Cron processes pending jobs. The authenticated manual ret
 
 Once the Durable Object closes the couple gate, no new Moment write or delete operation can pass. Existing media operations finish before close is processed. The Worker then deletes shared D1 state and runs the R2 prefix cleanup. Personal account rows and personal avatar keys are outside the couple prefix and are not deleted.
 
+### 5. Personal profile avatar lifecycle
+
+Profile avatar uploads use a per-user key under `profiles/{userId}/`. Replacing or removing an avatar performs a compare-and-swap update against the profile's previous avatar_key and inserts a `profile_media_cleanup_jobs` row in the same D1 batch. The cleanup worker claims a lease, atomically checks whether the key is still the profile's canonical avatar, and only then deletes the R2 object. R2 failures return the job to pending with bounded backoff; the five-minute Cron and authenticated retry route process outstanding jobs. Repeated DELETE requests report 202 while a prior cleanup remains pending instead of claiming completion. This queue is separate from the couple Moments prefix and is never swept by unlink.
+
 ## Invariants
 
 1. A committed D1 Moment row must refer to an R2 object that has been written successfully.
@@ -48,7 +52,8 @@ Once the Durable Object closes the couple gate, no new Moment write or delete op
 4. Unlink closes the couple media gate before deleting couple membership.
 5. A completed unlink cleanup job means the entire couple Moments prefix was successfully deleted.
 6. A cleanup lease can be reclaimed after expiry; retries are idempotent by object key.
-7. Cleanup never deletes personal profile avatar objects.
+7. Couple unlink cleanup never deletes personal profile avatar objects.
+8. Profile avatar cleanup deletes an object only when the current D1 profile no longer references that exact key.
 
 ## Failure handling
 
@@ -64,13 +69,12 @@ Once the Durable Object closes the couple gate, no new Moment write or delete op
 
 ## Verification
 
-- D1 migration 0003 adds lease and per-object cleanup tables in source.
-- CI #434 (run ID `53095175758`, commit `c29b320...`) passed Cloudflare type-check, unit tests, Workerd D1/R2/Durable Object tests (5 files / 16 tests), Worker bundle and Wrangler dry-run.
-- Workerd tests exercise R2/D1 creation/deletion, private media authorization, deleted Moment denial, upload-intent recovery and couple media gate.
-- Unit tests exercise cleanup lease/backoff, password hash migration, auth rate-limit keying and token-version logic.
-- iOS Simulator build and all 40 XCTest passed in #434 with zero failures.
-- Production D1 read-back shows 16 tables, but `media_cleanup_jobs` is absent; remote `users.auth_version` and `sessions.auth_version` are absent; couple member reactivation trigger is absent. Migrations 0003–0006 are therefore source-only and NOT deployed.
-- Live hosted R2 failure injection, process-interruption recovery, concurrent upload/unlink and two-physical-device acceptance remain required before release.
+- D1 migrations 0003 and 0007 add separate durable cleanup queues for Moment media and personal profile avatars; migrations 0004–0006 add account/session version fencing and the membership reactivation guard.
+- CI #469 (run ID `53112055820`, commit `becd514`) passed both jobs: dependency audit zero vulnerabilities, Worker type-check, 16 Node unit tests, 8 Workerd files / 25 tests, Worker build and Wrangler dry-run; iOS Simulator build and 40 XCTest / 0 failures.
+- CI #472 (run ID `53112571871`) passed both Cloudflare verification and iOS build/test on workflow-only commit `9e28252`.
+- Workerd coverage includes R2 retry/reclaim, upload/unlink serialization, private media authorization, avatar replacement/removal, avatar R2 failure/retry, active-avatar protection, concurrent avatar uploads and repeated delete while cleanup is pending.
+- Production D1 read-back shows `media_cleanup_jobs`, `profile_media_cleanup_jobs`, `users.auth_version`, `sessions.auth_version` and the member-reactivation trigger are absent. Migrations 0003–0007 are source-only and NOT deployed.
+- Live hosted R2 failure injection, Worker/DO interruption recovery, provider tests and two-physical-device acceptance remain required before release.
 - Production Worker has not been updated to the current feature-branch source.
 
 ## Architecture references used as patterns

@@ -92,7 +92,7 @@ docs/
 
 ## Status
 
-The Cloudflare migration branch contains a D1 schema, Workers API, private R2 media handling, Durable Objects realtime channel, scheduled cleanup worker, and SwiftUI API client/repositories. D1 migrations 0001–0002 have been applied to the project database and a Worker deployment has been created. CI and hosted two-account acceptance tests must pass before production readiness can be claimed.
+The Cloudflare feature branch contains D1 migrations 0001–0007, a Workers API, private R2 media handling, Durable Objects realtime, scheduled retryable cleanup for shared Moments and personal avatars, and the SwiftUI API client. Application-source CI #469 passed 25 Workerd tests and 40 XCTest; current PR-head CI #472 also passed both jobs. Production D1 still has only the pre-hardening schema and the latest Worker is not deployed. Hosted Cloudflare failure tests, live providers and two-device acceptance remain release gates.
 
 ## Language convention
 

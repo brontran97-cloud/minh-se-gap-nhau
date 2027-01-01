@@ -6,7 +6,7 @@ Review scope: native iOS app, Cloudflare backend, data lifecycle, privacy, synch
 
 ## Executive assessment
 
-The project has a coherent product proposition: a private, camera-first shared space for exactly two partners. The current branch contains the primary app screens and a Cloudflare backend implementation. Latest CI #434 passed Cloudflare verification and iOS Simulator build, plus all 40 XCTest cases with 0 failures; the Worker Workerd suite passed 16 tests across 5 files. The product is not release-ready because production migration/deployment, provider setup, hosted failure injection and two-device acceptance remain incomplete.
+The project has a coherent product proposition: a private, camera-first shared space for exactly two partners. The current branch contains the primary app screens and a Cloudflare backend implementation. Latest complete application-source CI #469 passed Cloudflare verification and iOS Simulator build, plus all 40 XCTest cases with 0 failures; the Worker Workerd suite passed 25 tests across 8 files. Current PR-head CI #472 also completed both jobs successfully after a workflow-only concurrency change. The product is not release-ready because production migration/deployment, provider setup, hosted failure injection and two-device acceptance remain incomplete.
 
 The main delivery risk is proving authentication, pairing, realtime, private media and unlink under concurrency and failure. Source hardening now adds couple-scoped media serialization, durable upload intents and retryable per-object cleanup; hosted failure-injection and two-device evidence remain outstanding.
 
@@ -18,19 +18,19 @@ The main delivery risk is proving authentication, pairing, realtime, private med
 | Email/password registration and login | Implemented in Worker | No live email test | BLOCKED by verified sender |
 | Apple Sign In | Worker and native flow implemented | No live identity-token test | PARTIAL |
 | Google OAuth | Authorization Code + PKCE source implemented | No live provider test | BLOCKED by owner credentials |
-| Profile name and avatar | Account-scoped UI, D1 and R2 source | No two-account isolation test | PARTIAL |
+| Profile name and avatar | Account-scoped UI, D1 and R2 source; durable per-user avatar cleanup queue with leases/backoff | Six Workerd lifecycle tests; no live two-account isolation test | PARTIAL – hosted/two-device acceptance required |
 | Pairing and invitation | One-time 256-bit token, 24-hour expiry, D1 membership constraints | No concurrent hosted test | PARTIAL |
 | Reunion countdown | Shared date API and local widget snapshot | No two-device runtime test | PARTIAL |
 | Relationship milestones | Date-only shared value and calendar calculation | Unit tests exist; no two-device test | PARTIAL |
 | Camera-first Moments | AVFoundation capture, review, private upload/feed | No live R2 test | PARTIAL |
-| Moments deletion | Owner-scoped API, D1 cleanup outbox, leases/backoff and media metadata authorization | Workerd D1/R2/DO lifecycle and privacy tests passed in #434 (16 tests across 5 files) | PARTIAL – hosted failure injection required |
+| Moments deletion | Owner-scoped API, D1 cleanup outbox, leases/backoff and media metadata authorization | Workerd D1/R2/DO lifecycle and privacy coverage passes in #469 (25 tests across 8 files total) | PARTIAL – hosted failure injection required |
 | Shared history | D1 history triggers and read API | No hosted verification | PARTIAL |
 | Realtime | Couple-specific Durable Object room | No reconnect/two-device test | PARTIAL |
 | Unlink and shared-data cleanup | Couple gate, serialized media operations, upload-intent recovery, R2 prefix job | Workerd unlink isolation test passed in #434; hosted race/failure injection not run | PARTIAL – concurrency acceptance required |
 | Widgets | WidgetKit target and App Group snapshot | Build passes; physical device not tested | PARTIAL |
 | Notifications | Preferences/product requirements exist | Not implemented end-to-end | NOT IMPLEMENTED |
 | Accessibility and camera permissions | SwiftUI semantic styles and permission handling exist | No physical-device audit | NOT ASSESSED |
-| CI | Worker typecheck/build, D1/R2/DO tests, Wrangler dry-run, dependency gate, iOS build/XCTest | #350 completed successfully; #376 for latest auth-version/data-integrity snapshot pending | VERIFIED FOR #350; CURRENT SNAPSHOT PENDING |
+| CI | Worker typecheck/build, D1/R2/DO tests, Wrangler dry-run, dependency gate, iOS build/XCTest | #469 complete: 25 Workerd / 40 XCTest; #472 current workflow-only PR head also passed both jobs | VERIFIED FOR APPLICATION SOURCE |
 
 ## Confirmed findings
 
@@ -103,6 +103,13 @@ The main delivery risk is proving authentication, pairing, realtime, private med
 - Fix: migration 0006 adds a BEFORE UPDATE trigger that preserves the two-member cap on reactivation.
 - Verification: Workerd D1 integration test attempts to reactivate a third member in a full couple; Cloudflare verification passed in #395. Production D1 does not yet contain the trigger.
 
+### F-12 — Profile avatar cleanup was not durable
+
+- Severity: Medium
+- Evidence: avatar replacement/removal previously changed the D1 pointer and attempted direct R2 deletion; a failed R2 delete could leave an untracked old object.
+- Fix in current source: migration 0007 adds an owner-scoped cleanup outbox. The old key is queued in the same D1 batch that changes the canonical `avatar_key`; cleanup uses leases and backoff, refuses to delete a key still referenced by D1, and retries through Cron/manual cleanup. A repeated DELETE reports `202` while earlier cleanup is pending.
+- Verification: six Workerd tests cover replacement, deletion, R2 failure/retry, retention/requeue while referenced, concurrent uploads and repeated deletion. CI #469 passed 25 Workerd tests overall.
+- Remaining verification: hosted R2 failure injection and two-account/two-device avatar isolation remain unverified; migration 0007 is not applied to production.
 ## SMART delivery goals
 
 ### S1 — Make the public API observable and reachable
