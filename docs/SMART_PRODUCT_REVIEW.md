@@ -6,7 +6,7 @@ Review scope: native iOS app, Cloudflare backend, data lifecycle, privacy, synch
 
 ## Executive assessment
 
-The project has a coherent product proposition: a private, camera-first shared space for exactly two partners. The current branch contains the primary app screens and a Cloudflare backend implementation, and the latest CI run passes. The product is not release-ready because provider setup, deployed runtime verification, two-device acceptance and several data-lifecycle/security tests remain incomplete.
+The project has a coherent product proposition: a private, camera-first shared space for exactly two partners. The current branch contains the primary app screens and a Cloudflare backend implementation. Latest CI #395 passed Cloudflare verification and iOS Simulator build; XCTest was still running at the last poll. The product is not release-ready because production migration/deployment, provider setup, hosted failure injection and two-device acceptance remain incomplete.
 
 The main delivery risk is proving authentication, pairing, realtime, private media and unlink under concurrency and failure. Source hardening now adds couple-scoped media serialization, durable upload intents and retryable per-object cleanup; hosted failure-injection and two-device evidence remain outstanding.
 
@@ -88,14 +88,20 @@ The main delivery risk is proving authentication, pairing, realtime, private med
 ### F-09 — Password storage work factor and session invalidation
 - Severity: High before remediation; source fix implemented, current CI pending
 - Evidence: password hashes used PBKDF2-SHA256 with 120,000 iterations; password change/reset revoked refresh sessions but did not invalidate outstanding access JWTs immediately.
-- Fix: new hashes use PBKDF2-SHA256 600,000 iterations with a 16-byte random salt and 32-byte derived key; legacy hashes remain compatible and migrate on successful login. D1 auth_version now invalidates old access tokens after password change/reset.
-- Verification: unit tests cover hash migration and token-version logic; a Worker integration test covers old-token rejection and new-token acceptance. Latest CI #376 is pending.
+- Fix: new hashes use PBKDF2-SHA256 600,000 iterations with a 16-byte random salt and 32-byte derived key; legacy hashes remain compatible and migrate on successful login. D1 `users.auth_version` invalidates old access tokens after password change/reset. `sessions.auth_version` fences refresh-token rotation so an old session cannot mint a replacement token after a concurrent credential reset.
+- Verification: unit tests and Workerd tests cover hash migration, stale access-token rejection and stale refresh-token rejection. Cloudflare verification passed in #395; iOS XCTest is still pending at last poll. Production D1 does not yet have migrations 0004/0005.
 
 ### F-10 — Unused direct Google ID-token login lacked nonce binding
 - Severity: Medium before remediation; source fix implemented
 - Evidence: an unused direct ID-token login route validated claims without requiring a nonce.
 - Fix: remove the route; native Google sign-in uses Authorization Code + PKCE, one-time state, nonce and exchange code. Token/JWKS calls have bounded timeouts.
 - Verification: current Worker build and integration CI pending.
+
+### F-11 — Couple member reactivation could bypass the two-member cap
+- Severity: Medium before remediation; source fix implemented
+- Evidence: the original D1 trigger limited active members on INSERT but did not guard an UPDATE that changed an inactive row back to active.
+- Fix: migration 0006 adds a BEFORE UPDATE trigger that preserves the two-member cap on reactivation.
+- Verification: Workerd D1 integration test attempts to reactivate a third member in a full couple; Cloudflare verification passed in #395. Production D1 does not yet contain the trigger.
 
 ## SMART delivery goals
 
@@ -143,11 +149,11 @@ The main delivery risk is proving authentication, pairing, realtime, private med
 
 ## Prioritized next actions
 
-1. Complete CI #376 for migration 0004, auth-version revocation and membership/history D1 integrity tests.
-2. Add hosted failure injection for R2 delete/retry and concurrent invite/upload/unlink flows using disposable resources.
-3. Verify production Rate Limiting bindings and apply migrations 0003–0004 only after owner-approved release review.
-4. Run two-account/two-physical-iPhone tests for profile isolation, pairing, realtime, Moments, countdown and unlink.
-5. Complete Apple/Google credentials, verified email sender, App Store signing and physical-device QA.
+1. Complete the current iOS XCTest job in CI #395; Cloudflare verification on the same source snapshot passed.
+2. Apply no production changes yet: remote schema read-back shows migrations 0003–0006 are not applied. Prepare a migration/rollback runbook and wait for owner release approval.
+3. Add hosted failure injection for R2 delete/retry, concurrent invitation redemption and upload/unlink operations using disposable resources.
+4. Verify production Rate Limiting bindings only after approved deployment.
+5. Run two-account/two-physical-iPhone acceptance and complete Apple/Google credentials, verified email sender and TestFlight setup.
 
 ## SMART scorecard
 
