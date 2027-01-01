@@ -33,6 +33,12 @@ test("legacy password hashes remain verifiable and request an upgrade", async ()
   assert.equal(await verifyPassword("wrong-password", encoded), false);
 });
 
+test("fixed unknown-account password hash is a valid current-cost hash", async () => {
+  const dummyHash = "pbkdf2-sha256$600000$oVsvyNBHmjFM5WK3CPnTIg$NwqzUf_s_XIB9XSrOTJR0J0wZfA9IWaTsVlA0ZsjiRY";
+  assert.equal(await verifyPassword("invalid-account-placeholder-only", dummyHash), true);
+  assert.equal(await verifyPassword("not-the-placeholder", dummyHash), false);
+});
+
 test("malformed and unsupported work factors are rejected before derivation", async () => {
   assert.equal(await verifyPassword("password", "pbkdf2-sha256$999999999$bad$bad"), false);
   assert.equal(await verifyPassword("password", "pbkdf2-sha256$120000$!$!"), false);
