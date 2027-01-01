@@ -841,19 +841,6 @@ async function pruneExpiredAuthData(env: Env): Promise<void> {
   ]);
 }
 
-async function processCleanupJobs(env: Env, limit: number): Promise<void> {
-  const [coupleJobs, mediaJobs] = await Promise.all([
-    env.DB.prepare("SELECT id FROM cleanup_jobs WHERE status<>'completed' ORDER BY updated_at LIMIT ?")
-      .bind(limit).all<{ id: string }>(),
-    env.DB.prepare("SELECT id FROM media_cleanup_jobs WHERE status<>'completed' AND (next_attempt_at IS NULL OR next_attempt_at<=?) ORDER BY updated_at LIMIT ?")
-      .bind(new Date().toISOString(), limit).all<{ id: string }>()
-  ]);
-  for (const job of coupleJobs.rentil=NULL,last_error=? WHERE id=?")
-      .bind(new Date().toISOString(), String(error).slice(0, 500), jobId).run();
-    return false;
-  }
-}
-
 async function connectRealtime(request: Request, env: Env, user: AuthUser): Promise<Response> {
   const membership = await activeMembership(env, user.id);
   if (!membership) return json({ error: "couple_required" }, 409);
