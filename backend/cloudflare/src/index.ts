@@ -1,5 +1,4 @@
 import { DurableObject } from "cloudflare:workers";
-import { cleanupLeaseUntil } from "./cleanup-policy";
 import {
   enqueueMediaCleanup,
   processCleanupJob,
@@ -8,9 +7,7 @@ import {
   type MediaCleanupEnvironment
 } from "./media-cleanup";
 
-interface Env {
-  DB: D1Database;
-  MEDIA: R2Bucket;
+interface Env extends MediaCleanupEnvironment {
   REALTIME: DurableObjectNamespace<CoupleRealtimeRoom>;
   JWT_SECRET: string;
   APPLE_CLIENT_ID?: string;
