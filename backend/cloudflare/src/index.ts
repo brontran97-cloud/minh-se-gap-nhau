@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { isTokenVersionCurrent } from "./auth-version";
+import { isValidIanaTimeZone, localDateTimeMatchesInstant } from "./datetime-validation";
 import { hashPassword, needsPasswordRehash, verifyPassword } from "./password-hasher";
 import { readPrivateMedia } from "./media-access";
 import { enforceIdentityRateLimit, enforceRequestRateLimit, type RateLimitBinding } from "./rate-limit";
@@ -1144,38 +1145,6 @@ function validatePassword(value?: string): string {
   const password = String(value ?? "");
   if (password.length < 8 || password.length > 128) throw new Error("invalid_password");
   return password;
-}
-
-function isValidIanaTimeZone(value: string): boolean {
-  if (!value || value.length > 80) return false;
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: value }).format(0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function localDateTimeMatchesInstant(localDateTime: string, instant: string, timeZone: string): boolean {
-  if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$/.test(localDateTime)) return false;
-  try {
-    const parts = new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23"
-    }).formatToParts(new Date(instant));
-    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-    const expected = values.year + "-" + values.month + "-" + values.day + "T"
-      + values.hour + ":" + values.minute + ":" + values.second;
-    return expected === localDateTime;
-  } catch {
-    return false;
-  }
 }
 
 function validDate(value?: string): string | null {
