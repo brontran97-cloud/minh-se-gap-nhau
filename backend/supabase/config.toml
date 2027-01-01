@@ -1,4 +1,0 @@
-project_id = "minh-se-gap-nhau"
-
-[functions.process-couple-cleanup]
-verify_jwt = false

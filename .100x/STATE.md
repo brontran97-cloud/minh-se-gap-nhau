@@ -1,71 +1,143 @@
-# 100x Project State
+# 100x Project State — Mình Sẽ Gặp Nhau
 
-- Project: Mình Sẽ Gặp Nhau
 - Project ID: MSGN-IOS
-- Run ID: MSGN-20261231-06
-- Status: PARTIAL
+- Run ID: MSGN-20270101-02
+- Status: PARTIAL / P0 ACTIVE — production D1 migrations 0001–0007 applied and read-back verified; Worker deployment is blocked by missing production bindings/provider configuration
 - Repository: https://github.com/brontran97-cloud/minh-se-gap-nhau
-- Branch: feature/relationship-moments
-- Pull request: https://github.com/brontran97-cloud/minh-se-gap-nhau/pull/1
-- Main branch: unchanged
-- Last source update: 2026-12-31
+- Active branch: `feature/cloudflare-backend`
+- Base branch for PR #2: `feature/relationship-moments`
+- PR #2: https://github.com/brontran97-cloud/minh-se-gap-nhau/pull/2
+- PR state: Draft, open, unmerged
+- Latest application-source full-green snapshot: `becd51447c9f1ad219242746f6fa273b270ba15d` (CI #470, 25 Workerd / 40 XCTest). Workflow-only PR-head CI #472 passed on `9e28252a1ce0b433501b29ef2a0eff632682954a`; current branch head before this checkpoint update was `0e475c2ee809c729254ef614475f1156962176a1` (CI #478 SUCCESS).
+- Last source/doc update: 2027-01-01
 
-## Product goal
-A native iOS app for two partners with reunion countdown, relationship milestones, private camera-first moments, independent user profiles, secure authentication, two-person pairing and cross-device synchronization.
+## Goal
 
-## Non-negotiable constraints
-- Keep source code, identifiers, filenames, comments and technical documentation in English.
-- Keep user-facing app copy in Vietnamese.
-- Preserve the camera-first Moments flow.
-- Keep local-only mode usable without Supabase configuration.
-- Never commit provider secrets, publishable keys or service-role keys.
-- Do not merge the PR or modify main.
-- Do not claim remote behavior until a live Supabase project and two-account/device tests pass.
+Deliver a free native SwiftUI iOS app for exactly two partners: independent accounts/profiles, secure pairing, shared reunion/relationship dates and history, private camera-first Moments, realtime synchronization, and complete unlink that removes shared data and couple media while preserving personal accounts/profile avatars.
 
-## Implemented source in this update
-- [x] Romantic long-distance welcome screen with native Apple, Google and email entry points.
-- [x] Email/password sign-in, account registration, password reset request, password-recovery completion screen and password validation.
-- [x] Native Sign in with Apple using an ID token and SHA-256 nonce.
-- [x] Google OAuth via Supabase Swift SDK and app callback URL.
-- [x] App URL router for pending one-time pairing links; pending link survives sign-in.
-- [x] 256-bit invitation token, URL-safe validation and SHA-256 hash-at-rest contract.
-- [x] Shareable app deep link with 24-hour expiry and single-use redemption.
-- [x] Explicit unlink UI with atomic database cleanup queue, membership deactivation, invitation invalidation, and deletion of shared Moments/reunion/relationship rows.
-- [x] Retryable `@supabase/server` Edge Function accepts authenticated user calls scoped to their own cleanup jobs or trusted secret-key scheduled calls; removes all couple-scoped private Moments objects, including unpublished uploads; UI reports full deletion only after worker success and exposes retry.
-- [x] Active membership uniqueness and two-member enforcement migration.
-- [x] Per-account local profile name key and avatar folder; remote profile remains keyed by auth user ID.
-- [x] Apple Sign In entitlement and custom URL scheme in XcodeGen configuration.
-- [x] Unit tests added for password boundaries and invitation deep-link token validation.
-- [x] Camera-first Moments source remains unchanged.
+## Hard constraints
 
-## Verification
-- [x] Previous CI run #116 passed XcodeGen, WidgetKit metadata validation, iOS Simulator build and XCTest for its then-current source head. A new CI run is required for the latest backend/cleanup changes.
-- [ ] Apple Sign In requires Apple Developer capability and Supabase Apple provider configuration.
-- [ ] Google OAuth requires Supabase provider configuration and redirect allow-list entry.
-- [ ] Email confirmation and password reset require a configured Supabase Auth project and callback allow-list.
-- [ ] Migrations 001–006 are source-only; the new CI job is being added to run Deno type-check and apply all migrations to a disposable local Supabase stack. Hosted Storage cleanup, retry and concurrent two-account tests remain unrun.
-- [ ] Custom scheme opens the app only when installed; universal HTTPS links are not configured.
-- [ ] Two real accounts and two physical devices have not been tested.
+- English source, identifiers, filenames and technical documentation; Vietnamese user-facing copy.
+- Preserve existing camera-first Moments and current agreed UX.
+- Keep local-only mode usable if Cloudflare is not configured.
+- No Premium/paywall/ads/subscriptions.
+- No provider secrets or JWT secret in source control.
+- Do not merge PR #2 or modify `main` without explicit user instruction.
+- Do not deploy Worker or apply remote D1 migrations without explicit release approval.
+- Do not claim hosted/two-device behavior from source or workerd-only tests.
+- Do not report unlink complete until R2 prefix/object cleanup is confirmed.
 
-## Backend status
-- Supabase `list_projects` currently returns no projects for the connected account. No project URL or publishable key is configured.
-- All six migrations remain source-only and unapplied to a hosted project. Their canonical location is `backend/supabase/migrations/`.
-- Do not deploy backend or claim production authentication/pairing until the owner provisions and approves Supabase.
+## Current architecture
 
-## Next actions
-1. Verify the new CI backend job (Deno check and local Supabase migration reset) and iOS build/XCTest against the latest head.
-2. Provision/select an owner-approved Supabase project, then apply migrations 001–006 and deploy `process-couple-cleanup`.
-3. Configure a Vault-backed scheduled caller for orphaned cleanup jobs.
-4. Run hosted two-account tests for pairing, unlink, Storage partial failure/retry and upload/unlink concurrency.
-5. Validate Apple/Google providers and profile isolation on physical devices.
+- iOS: SwiftUI, URLSession API client, Keychain refresh-token storage.
+- API: Cloudflare Worker `minh-se-gap-nhau-api`.
+- D1: `minh-se-gap-nhau-db`, database ID `31deb9ef-2ca3-4a4f-81fc-b19fdda56648`, APAC location hint.
+- R2: private bucket `minh-se-gap-nhau-media`.
+- Durable Object: `CoupleRealtimeRoom`, existing SQLite-backed namespace.
+- Cron: `*/5 * * * *`.
+- Worker URL: `https://minh-se-gap-nhau-api.brontran97.workers.dev`.
+- Wrangler config: `backend/cloudflare/wrangler.jsonc`.
 
-## Current behavior truth
-- UI and client-side auth/pairing source have been committed to the feature branch.
-- Auth providers and pairing cannot complete until Supabase and Apple/Google provider configuration exists.
-- Invite links use a custom URL scheme and require the app to be installed.
-- Profiles are scoped by authenticated user ID on the remote database and by user ID in local cache.
-- Moments capture/review/feed remain local-only; partner delivery is not implemented.
-- No live backend mutation, Build, Publish or PR merge has been performed.
-- Unlink cleanup source is committed under `backend/supabase/`; user-owned jobs are persisted and reconciled, completed tombstones support lost-response retries, and the worker skips already-removed Storage objects.
-- Upload/unlink race is serialized with a couple-row lock shared by the Storage insert policy, final object-write trigger and unlink transaction.
-- A local Supabase CI job now validates migrations and the Deno Edge Function; hosted deployment remains blocked because the connected account has no Supabase projects.
+## Completed / implemented in source
+
+- [x] Cloudflare Workers/D1/R2/Durable Objects migration on the feature branch; Supabase SDK/config/backend source removed from this branch.
+- [x] D1 migration 0001 baseline schema and 0002 Google OAuth PKCE.
+- [x] D1 unique partial index for one active couple per account and max-two active members trigger.
+- [x] D1 migration 0003 durable per-object R2 cleanup outbox, retry leases and backoff.
+- [x] D1 migration 0004 account `auth_version`.
+- [x] D1 migration 0005 session `auth_version`, to prevent stale refresh token rotation after credential change.
+- [x] D1 migration 0006 max-two-members trigger on reactivation UPDATE.
+- [x] D1 migration 0007 owner-scoped durable cleanup jobs for personal profile avatars.
+- [x] Couple-scoped serialization, durable upload intents, DO alarm recovery, unlink media gate and R2 cleanup retry.
+- [x] Private media access tied to current, non-deleted D1 Moment rows and active membership; current avatar key and owner/partner checks for avatars.
+- [x] Avatar replacement/removal queues old keys in D1, protects the currently referenced avatar, and retries failed R2 deletion with leases, Cron and authenticated retry.
+- [x] Auth abuse controls: route/IP and hashed identity rate limit bindings, generic registration response and fixed-cost dummy KDF for unknown accounts.
+- [x] PBKDF2-SHA256 600,000 iterations for new hashes; legacy 120,000 hashes remain verifiable and migrate on successful login.
+- [x] OIDC claim validation, Google Authorization Code + PKCE/state/nonce/exchange, bounded provider network timeouts.
+- [x] Conditional single-use email verification/reset token consumption.
+- [x] Account access-token version invalidation on password change/reset; refresh sessions store matching account version and refresh inserts are fenced by current D1 auth version.
+- [x] iOS auth copy/error handling and local sign-out after password update.
+- [x] Workerd tests for media lifecycle, private media authorization, access-token invalidation, stale refresh fencing, membership limits/reactivation, and idempotent histories.
+- [x] Dependency audit gate; previous four high advisories reduced to zero high/critical by upgrading the Cloudflare Vitest plugin and pinning patched ws 8.23.4.
+- [x] Security review and media lifecycle ADR.
+
+## Current verification
+
+### Latest complete application-source CI #469 — run ID 53112055820
+
+Validated application-source commit: becd51447c9f1ad219242746f6fa273b270ba15d.
+
+Cloudflare:
+- Dependency audit: **0 vulnerabilities**.
+- Worker TypeScript type-check: passed.
+- Node unit tests: **16 passed**.
+- Workerd D1/R2/Durable Object integration: **8 files, 25 tests passed**.
+- Worker bundle build and Wrangler dry-run: passed.
+
+iOS:
+- XcodeGen and WidgetKit metadata validation: passed.
+- iOS Simulator build: passed.
+- XCTest: **40 tests, 0 failures; TEST SUCCEEDED**.
+
+### Workflow-only PR-head CI #472 — run ID 53112571871
+
+Commit: 9e28252a1ce0b433501b29ef2a0eff632682954a. Both Cloudflare verification and iOS build/test jobs completed **SUCCESS**. This commit changes only the GitHub Actions concurrency key; no application, migration or test source changed. Cloudflare passed 25 Workerd tests and iOS passed 40 XCTest with 0 failures.
+
+### Evidence boundaries
+
+- Workerd cleanup failure/retry cases use simulated D1/R2/Durable Object bindings and controlled fixtures; they are not hosted Cloudflare failure-injection tests.
+- The latest branch Worker source is not deployed to production.
+- Production D1 migrations 0001–0007 are applied and read-back verified; Worker deployment remains blocked by missing bindings/provider configuration.
+- Live Apple/Google/email provider flows and two-physical-iPhone acceptance remain unverified.
+- Security review remains self-review only; no independent penetration test has been completed.
+## Production D1 migration and read-back — 2027-01-01
+
+Production target was re-verified by Cloudflare API before mutation:
+- D1: `minh-se-gap-nhau-db`, ID `31deb9ef-2ca3-4a4f-81fc-b19fdda56648`, APAC.
+- All 16 application tables were empty before migration; counts were re-read after migration and remained zero.
+- Pre-migration Time Travel bookmark captured: `0000006b-00000000-00005153-7ac93d1c3fe919278629152e458ba810`.
+- Cloudflare D1 SQL export completed successfully in D1-compatible format. A signed download URL was issued, but downloading/inspecting the exported file outside Cloudflare was not verified. Treat the export as generated, not as an independently archived/restored backup.
+
+Staging rehearsal:
+- Created disposable D1 `minh-se-gap-nhau-db-staging`, ID `c4b8db1b-dc31-4d99-98e7-2357516d6509`, APAC.
+- Applied source migrations 0001–0007 in order.
+- Seeded fixture users, profiles, a couple, two active members, session, cleanup job, reunion/relationship records and a Moment before applying 0003–0007.
+- All migrations completed successfully.
+- Verified existing fixture rows remained present; `PRAGMA foreign_key_check` returned no violations.
+- Verified cleanup job leases/retry scheduling, media object-key idempotency, profile media cleanup insertion, and the reactivation trigger rejecting a third active member.
+- The repository's `schema-acceptance.sql` could not run verbatim through the Cloudflare SQL API because that API rejects TEMP table creation; equivalent checks were executed as separate read-only/write queries. This is a tooling limitation, not a failed migration.
+
+Production migration:
+- Created Wrangler-compatible `d1_migrations` bookkeeping table using the documented schema.
+- Recorded 0001 and 0002 as baseline only after verifying their full schema artifacts already existed.
+- Applied exact source SQL for 0003–0007 sequentially and recorded each migration name.
+- Read-back confirms seven ledger entries, `cleanup_jobs.lease_until`, `users.auth_version`, `sessions.auth_version`, `media_cleanup_jobs`, `profile_media_cleanup_jobs`, and `couple_members_max_two_on_activate`.
+- `PRAGMA foreign_key_check` returned no violations; user/shared table row counts remain zero.
+
+## Production Worker deployment gate — BLOCKED
+
+The current Worker deployment is still an older version; it was not redeployed. Cloudflare read-back of Worker settings/secrets shows:
+- Present: `JWT_SECRET`, `APPLE_CLIENT_ID`, `APP_ORIGIN`, `GOOGLE_REDIRECT_URI`, D1, R2 and Durable Object bindings.
+- Missing: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, email sending binding `EMAIL`, `EMAIL_FROM`, and production `AUTH_IP_LIMITER` / `AUTH_IDENTITY_LIMITER` bindings.
+- Worker source explicitly fails closed for Google OAuth without its client ID/secret and for email registration/password reset without email binding/from address.
+- The latest source cannot be safely deployed as a fully working production configuration until the owner configures these provider and binding dependencies. Do not send secret values in chat or commit them to Git.
+
+Production migration is complete. Production Worker deployment is not complete. PR #2 remains Draft/unmerged; `main` remains untouched.
+ 
+## Honest incident note
+
+During this conversation an early create-file call omitted the feature branch argument and briefly created `backend/cloudflare/src/password-hasher.ts` on the repository default branch. This was detected and followed by a delete commit; read-back confirmed the file is absent from the default branch. No PR merge or production deploy occurred. The add/delete commits remain in default-branch history. Do not rewrite history without explicit user approval.
+
+## Next actions — strict priority gate
+
+1. P0 production D1 migrations 0001–0007 are applied and read-back verified. Do not reapply them.
+2. P0 Worker deployment is BLOCKED. Current production Worker settings are missing GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, EMAIL, EMAIL_FROM, AUTH_IP_LIMITER and AUTH_IDENTITY_LIMITER. The source fails closed for Google OAuth and email flows without these bindings.
+3. The pre-migration D1-compatible export completed and a Time Travel bookmark was captured. The signed export download was not independently downloaded/read-verified; do not claim a restore-tested backup.
+4. Owner must configure the missing provider/email/rate-limit bindings in Cloudflare without sharing secret values in chat. Then re-read settings/secrets, establish a verified build/deploy path for the exact reviewed branch commit, deploy only after checks, and read back the active deployment.
+5. Re-run/read back CI on the latest documentation checkpoint commit. CI #483 was in progress on 129356c48e3a603cffbca316809b82bc399bd7cd at the last read.
+6. Do not begin P1. Do not merge PR #2, modify main, or prepare release artifacts.
+
+## Resume protocol
+
+In a new conversation, say: **“Tiếp tục Mình Sẽ Gặp Nhau theo checkpoint 100x.”**
+First re-read this file and the other `.100x/` files; then verify current GitHub branch head, PR and Actions runs. Do not assume this checkpoint is fresher than live repo state.

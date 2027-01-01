@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct PasswordRecoveryView: View {
-    @EnvironmentObject private var backend: SupabaseBackend
+    @EnvironmentObject private var backend: CloudflareBackend
 
     @State private var password = ""
     @State private var confirmation = ""

@@ -1,0 +1,208 @@
+{
+  "schema_version": 1,
+  "project_id": "MSGN-IOS",
+  "repository": "brontran97-cloud/minh-se-gap-nhau",
+  "branch": "feature/cloudflare-backend",
+  "pull_request": {
+    "number": 2,
+    "url": "https://github.com/brontran97-cloud/minh-se-gap-nhau/pull/2",
+    "state": "open",
+    "draft": true,
+    "merged": false,
+    "base": "feature/relationship-moments"
+  },
+  "cloudflare": {
+    "account_id": "3039700898e565e0b9a6d7b10b62327e",
+    "worker": {
+      "name": "minh-se-gap-nhau-api",
+      "url": "https://minh-se-gap-nhau-api.brontran97.workers.dev",
+      "latest_branch_source_deployed": false,
+      "currently_deployed_source": "older Worker version; latest feature branch source not deployed",
+      "production_readback": {
+        "jwt_secret_present": true,
+        "apple_client_id_present": true,
+        "app_origin_present": true,
+        "google_redirect_uri_present": true,
+        "google_client_id_present": false,
+        "google_client_secret_present": false,
+        "email_binding_present": false,
+        "email_from_present": false,
+        "auth_ip_limiter_present": false,
+        "auth_identity_limiter_present": false
+      },
+      "deployment_blocked_by": [
+        "GOOGLE_CLIENT_ID missing",
+        "GOOGLE_CLIENT_SECRET missing",
+        "EMAIL sending binding missing",
+        "EMAIL_FROM missing",
+        "AUTH_IP_LIMITER and AUTH_IDENTITY_LIMITER absent from current Worker settings read-back"
+      ]
+    },
+    "d1": {
+      "name": "minh-se-gap-nhau-db",
+      "id": "31deb9ef-2ca3-4a4f-81fc-b19fdda56648",
+      "location_hint": "APAC",
+      "remote_tables": [
+        "audit_events",
+        "cleanup_jobs",
+        "couple_members",
+        "couples",
+        "d1_migrations",
+        "email_tokens",
+        "invitations",
+        "media_cleanup_jobs",
+        "moments",
+        "oauth_codes",
+        "oauth_states",
+        "profile_media_cleanup_jobs",
+        "profiles",
+        "relationship_history",
+        "relationship_profiles",
+        "reunion_history",
+        "reunion_plans",
+        "sessions",
+        "users"
+      ],
+      "remote_table_count": 18,
+      "observed_remote_schema": {
+        "users_auth_version_column": true,
+        "sessions_auth_version_column": true,
+        "cleanup_jobs_lease_until_column": true,
+        "media_cleanup_jobs_table": true,
+        "profile_media_cleanup_jobs_table": true,
+        "couple_members_max_two_insert_trigger": true,
+        "couple_members_max_two_reactivation_update_trigger": true
+      },
+      "row_counts": {
+        "users": 0,
+        "couples": 0,
+        "couple_members": 0,
+        "moments": 0,
+        "invitations": 0,
+        "audit_events": 0
+      },
+      "staging": {
+        "name": "minh-se-gap-nhau-db-staging",
+        "id": "c4b8db1b-dc31-4d99-98e7-2357516d6509",
+        "region": "APAC",
+        "migrations_rehearsed": [
+          "0001_initial.sql",
+          "0002_google_oauth.sql",
+          "0003_durable_media_cleanup.sql",
+          "0004_auth_version.sql",
+          "0005_session_auth_version.sql",
+          "0006_member_reactivation_guard.sql",
+          "0007_profile_media_cleanup.sql"
+        ],
+        "acceptance": "passed: fixture preservation, foreign_key_check clean, cleanup idempotency/lease/retry, profile cleanup queue, reactivation guard"
+      },
+      "backup": {
+        "pre_migration_export": "completed",
+        "format": "D1-compatible SQL",
+        "download_verified": false,
+        "time_travel_bookmark": "0000006b-00000000-00005153-7ac93d1c3fe919278629152e458ba810"
+      }
+    },
+    "r2": {
+      "name": "minh-se-gap-nhau-media",
+      "private": true,
+      "latest_branch_source_deployed": false
+    },
+    "durable_objects": {
+      "class_name": "CoupleRealtimeRoom",
+      "storage": "sqlite",
+      "existing_namespace": true
+    },
+    "cron": "*/5 * * * *",
+    "rate_limit_bindings": {
+      "source_configured": true,
+      "production_readback_verified": false,
+      "ip_route_limit_per_minute": 30,
+      "identity_hash_limit_per_minute": 5,
+      "notes": "Cloudflare counters are approximate and location-scoped."
+    },
+    "secrets": {
+      "jwt_secret": "configured in older deployed Worker; value intentionally not stored",
+      "google_client_secret": "not provided",
+      "email_sender_secret": "not configured in repo",
+      "apple_sign_in": "requires live App ID capability/token verification"
+    }
+  },
+  "migrations": {
+    "source": [
+      "0001_initial.sql",
+      "0002_google_oauth.sql",
+      "0003_durable_media_cleanup.sql",
+      "0004_auth_version.sql",
+      "0005_session_auth_version.sql",
+      "0006_member_reactivation_guard.sql",
+      "0007_profile_media_cleanup.sql"
+    ],
+    "remote_confirmed": [
+      "0001_initial.sql",
+      "0002_google_oauth.sql",
+      "0003_durable_media_cleanup.sql",
+      "0004_auth_version.sql",
+      "0005_session_auth_version.sql",
+      "0006_member_reactivation_guard.sql",
+      "0007_profile_media_cleanup.sql"
+    ],
+    "remote_not_applied": [],
+    "evidence": "Production D1 API read-back after sequential application of exact source SQL; staging rehearsal on disposable APAC D1; all production user/shared table counts zero and PRAGMA foreign_key_check clean.",
+    "ledger": "Wrangler-compatible d1_migrations table created; seven source migration names read back."
+  },
+  "ci": {
+    "latest_completed_run": {
+      "run_number": 478,
+      "run_id": 53114347445,
+      "commit": "0e475c2ee809c729254ef614475f1156962176a1",
+      "result": "success"
+    },
+    "cloudflare_verification": {
+      "result": "success",
+      "workerd_test_files": 8,
+      "workerd_tests_passed": 25,
+      "node_unit_tests_passed": 16,
+      "dependency_audit": "zero vulnerabilities",
+      "worker_typecheck": "passed",
+      "worker_build": "passed",
+      "wrangler_dry_run": "passed"
+    },
+    "ios": {
+      "result": "success",
+      "simulator_build": "passed",
+      "xctest_total": 40,
+      "xctest_failures": 0,
+      "xctest_result": "TEST SUCCEEDED"
+    },
+    "duplicate_same_sha_run": {
+      "run_number": 435,
+      "run_id": 53095181526,
+      "commit": "c29b320680c7d0108e0af249a93b7a68284b127e",
+      "state_at_last_read": "Cloudflare passed; iOS build passed; XCTest in progress"
+    },
+    "current_pr_head_check": {
+      "run_number": 478,
+      "run_id": 53114347445,
+      "commit": "0e475c2ee809c729254ef614475f1156962176a1",
+      "status": "success",
+      "note": "Both Cloudflare verification and iOS build/test jobs succeeded."
+    }
+  },
+  "blockers": [
+    "Production Worker deployment blocked: Google Client ID/Secret, email sending binding/EMAIL_FROM, and AUTH_IP_LIMITER/AUTH_IDENTITY_LIMITER are absent from current Worker settings.",
+    "Latest feature-branch Worker source has not been deployed.",
+    "Live Apple/Google/email provider tests and two physical iPhone acceptance remain required.",
+    "Hosted R2 failure injection, upload/unlink race and process interruption tests remain unrun.",
+    "Independent security review/penetration test not yet performed."
+  ],
+  "default_branch_incident": {
+    "occurred": true,
+    "detail": "Two file creation calls omitted the feature branch argument: backend/cloudflare/src/password-hasher.ts and backend/cloudflare/src/datetime-validation.ts were briefly added to the default branch, then removed in subsequent commits.",
+    "current_readback": "Both files were read back as absent from the default branch. The add/delete commits remain in default-branch history.",
+    "merge_or_deploy": "No PR merge or production deploy occurred as part of this incident.",
+    "instruction": "Do not rewrite default-branch history without explicit owner approval."
+  },
+  "updated_at": "2027-01-01",
+  "branch_head": "8e72d0b5d095c524f5a34fe74aff9029ea9e798a"
+}

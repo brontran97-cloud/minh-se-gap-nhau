@@ -1,235 +1,177 @@
 {
   "project_id": "MSGN-IOS",
-  "run_id": "MSGN-20261231-06",
+  "run_id": "MSGN-20270101-02",
+  "repository": "brontran97-cloud/minh-se-gap-nhau",
+  "branch": "feature/cloudflare-backend",
+  "pull_request": 2,
+  "updated_at": "2027-01-01",
   "tasks": [
     {
-      "task_id": "MSGN-006",
-      "title": "Verify authentication, invitation-link and profile-isolation source with XcodeGen, build and XCTest",
-      "status": "VERIFYING",
+      "task_id": "MSGN-P0-001",
+      "title": "Pass full CI on feature-branch application source",
+      "status": "DONE",
       "depends_on": [],
-      "writes": [
-        "ios/MinsSeGapNhau/Core/Backend/",
-        "ios/MinsSeGapNhau/Features/Authentication/",
-        "ios/MinsSeGapNhau/App/",
-        "ios/MinsSeGapNhau/Features/Couple/",
-        "ios/MinsSeGapNhau/Features/Profile/",
-        "ios/MinsSeGapNhauTests/",
-        "ios/project.yml"
-      ],
+      "current_evidence": "CI #469 (run ID 53112055820) passed both jobs on application-source commit becd51447c9f1ad219242746f6fa273b270ba15d: Cloudflare audit 0 vulnerabilities, Worker type-check, 16 Node unit tests, 8 Workerd files / 25 tests, Worker build and Wrangler dry-run; iOS Simulator build and 40 XCTest / 0 failures. Workflow-only successor 9e28252 passed both CI #472 jobs, again with 25 Workerd and 40 XCTest.",
       "acceptance_criteria": [
-        "XcodeGen succeeds",
-        "Widget metadata checks pass",
-        "App and widget build for iOS Simulator",
-        "All XCTest cases pass",
-        "No new compiler errors or warnings in changed source",
-        "Native Apple and Google auth APIs compile against Supabase Swift 2.56.0",
-        "Email/password sign-in, registration and reset flows compile",
-        "Pair invite URL routes through signed-out state and resumes after authentication",
-        "Account-specific profile cache compiles and remains isolated",
-        "Pairing migration passes SQL review",
-        "Password recovery callback opens a dedicated password update screen"
+        "Cloudflare verify job succeeds on current branch head",
+        "iOS Simulator build succeeds on current branch head",
+        "All XCTest cases pass on current branch head",
+        "No High/Critical dependency audit findings",
+        "No deployment or main-branch mutation is performed"
       ],
-      "evidence_required": [
-        "Latest PR workflow run",
-        "Build log",
-        "XCTest log"
-      ]
+      "next_action": "DONE for application source snapshot becd514. Keep CI green after future source changes; no merge or production deployment is implied."
     },
     {
-      "task_id": "MSGN-007",
-      "title": "Implement invitation token codec and shareable pairing link repository",
-      "status": "DONE",
-      "depends_on": [
-        "MSGN-006"
-      ],
-      "writes": [
-        "ios/MinsSeGapNhau/Core/Backend/",
-        "ios/MinsSeGapNhauTests/"
-      ],
-      "acceptance_criteria": [
-        "High-entropy single-use token generation",
-        "SHA-256 hash only is sent to the RPC",
-        "Expiry and malformed token checks",
-        "Unit tests cover generation and validation",
-        "No live backend mutation",
-        "Deep-link token format validation is covered by tests"
-      ]
-    },
-    {
-      "task_id": "MSGN-008",
-      "title": "Scope profile editor cache by authenticated account and preserve remote profile repository",
-      "status": "DONE",
-      "depends_on": [
-        "MSGN-006"
-      ],
-      "writes": [
-        "ios/MinsSeGapNhau/App/AppTabView.swift",
-        "ios/MinsSeGapNhau/Services/SupabaseProfileRepository.swift",
-        "ios/MinsSeGapNhauTests/"
-      ],
-      "acceptance_criteria": [
-        "Local-only mode remains fully usable",
-        "Remote fetch and save are conditional on authenticated session",
-        "Upload failure preserves previous avatar",
-        "Profile state reconciles without losing local draft",
-        "Local display name and avatar files are isolated by user ID"
-      ]
-    },
-    {
-      "task_id": "MSGN-009",
-      "title": "Provision Supabase and apply reviewed migrations",
-      "status": "BLOCKED",
-      "depends_on": [
-        "MSGN-006",
-        "MSGN-007",
-        "MSGN-008"
-      ],
-      "writes": [
-        "Supabase project resources",
-        "Supabase schema"
-      ],
-      "blocker": "The connected Supabase account currently returns no projects; owner must provision or select an approved project before hosted schema changes.",
-      "acceptance_criteria": [
-        "Owner-approved project is ACTIVE_HEALTHY",
-        "Migrations apply in order",
-        "RLS and Storage policies are verified"
-      ]
-    },
-    {
-      "task_id": "MSGN-010",
-      "title": "Implement two-person pairing UI, deep-link invitation lifecycle and unlink source",
+      "task_id": "MSGN-P1-001",
+      "title": "Complete security hardening and residual-risk verification",
       "status": "PARTIAL",
       "depends_on": [
-        "MSGN-007",
-        "MSGN-009"
+        "MSGN-P0-001"
       ],
-      "writes": [
-        "ios/MinsSeGapNhau/Features/Authentication/",
-        "ios/MinsSeGapNhau/Features/Couple/"
+      "implemented": [
+        "Cloudflare IP/route and hashed-identity auth rate limits fail closed",
+        "PBKDF2-SHA256 600000 iterations for new hashes with legacy 120000 migration",
+        "Generic registration response and dummy KDF for unknown logins",
+        "OIDC claim, nonce, PKCE and provider timeout validation",
+        "Conditional one-time email token consumption",
+        "Private media checks exact live D1 metadata and active couple membership",
+        "Account auth_version invalidates access tokens after password reset/change",
+        "Session auth_version fences stale refresh rotation after password reset/change",
+        "Owner-scoped durable R2 cleanup for replaced/removed profile avatars with D1 canonical-key guard, lease/backoff and Cron/manual retry"
       ],
       "acceptance_criteria": [
-        "Create and redeem invitation",
-        "Single-use and expiry enforced server-side",
-        "Couple member cap enforced",
-        "Auth state restoration verified",
-        "Pending invitation is retained while the invitee signs in",
-        "Explicit unlink deactivates both members and invalidates outstanding invitations",
-        "Server migration remains unapplied until owner-approved Supabase provisioning",
-        "Atomic unlink enqueues cleanup before deactivating both memberships",
-        "Shared Moments metadata, reunion data/history, relationship data/history and invitations are deleted",
-        "Private media cleanup includes unpublished uploads and retries after failure",
-        "UI reports complete deletion only after Storage cleanup succeeds"
-      ]
+        "Current source and Worker integration tests pass",
+        "Production rate-limit bindings are read back after approved deploy",
+        "Live Apple, Google and email provider tests pass",
+        "Hosted stale-refresh and password-reset race tests pass",
+        "Independent security review or penetration test completed"
+      ],
+      "next_action": "Run hosted rate-limit/auth/R2 tests in disposable Cloudflare resources; complete live provider setup and independent security review.",
+      "current_evidence": "Application-source CI #469 and workflow-only CI #472 both passed; avatar replacement/removal/retry paths are covered by Workerd. Production D1 does not contain migration 0007; hosted failure tests, live providers, production rate-limit read-back and independent penetration testing remain."
     },
     {
-      "task_id": "MSGN-011",
-      "title": "Synchronize profiles, relationship state and camera-first moments",
-      "status": "BACKLOG",
+      "task_id": "MSGN-P2-001",
+      "title": "Prove data integrity, membership and retry invariants",
+      "status": "PARTIAL",
       "depends_on": [
-        "MSGN-008",
-        "MSGN-009",
-        "MSGN-010"
+        "MSGN-P0-001",
+        "MSGN-P1-001"
       ],
-      "writes": [
-        "ios/MinsSeGapNhau/Services/",
-        "ios/MinsSeGapNhau/Features/Moments/",
-        "ios/MinsSeGapNhau/Features/Relationship/"
-      ],
-      "acceptance_criteria": [
-        "Private avatar and moment media upload",
-        "Realtime updates reach partner",
-        "Retries are idempotent",
-        "Camera-first experience is unchanged"
-      ]
-    },
-    {
-      "task_id": "MSGN-012",
-      "title": "Physical-device and two-user acceptance testing",
-      "status": "BACKLOG",
-      "depends_on": [
-        "MSGN-006",
-        "MSGN-011"
-      ],
-      "writes": [],
-      "acceptance_criteria": [
-        "Camera, flash, picker and safe areas verified on iPhone",
-        "Two-device authentication, pairing, profile and moment delivery verified"
-      ]
-    },
-    {
-      "task_id": "MSGN-013",
-      "title": "Implement atomic unlink and retryable private Moments Storage cleanup",
-      "status": "VERIFYING",
-      "depends_on": [
-        "MSGN-010"
-      ],
-      "writes": [
-        "backend/supabase/migrations/20261231000600_atomic_unlink_cleanup.sql",
-        "backend/supabase/functions/process-couple-cleanup/index.ts",
-        "backend/supabase/config.toml",
-        "ios/MinsSeGapNhau/Services/SupabasePairingRepository.swift",
-        "ios/MinsSeGapNhau/Features/Couple/PairingView.swift",
-        "docs/UNLINK_CLEANUP.md",
-        ".github/workflows/ios-build.yml"
+      "implemented": [
+        "D1 unique index: one active couple per account",
+        "D1 triggers: maximum two active couple members on insert and reactivation",
+        "Reunion and relationship history idempotency tests",
+        "Durable media cleanup jobs with key idempotency, leases and exponential backoff",
+        "Workerd tests for media privacy, upload intent recovery and deleted Moment denial",
+        "Workerd auth-version/password-reset/stale-refresh integration test",
+        "Workerd failure-injection test persists an R2 delete failure and completes cleanup on retry",
+        "Workerd test reclaims an expired cleanup lease after simulated worker interruption",
+        "Workerd concurrency test races Moment upload against unlink and verifies no shared D1 rows or couple-prefixed R2 objects remain while both personal accounts survive",
+        "Migration 0007 creates owner-scoped profile_media_cleanup_jobs with unique object-key idempotency, leases, retry scheduling and last error",
+        "Six Workerd avatar tests cover replacement, deletion, R2 failure/retry, current-avatar protection/requeue, concurrent uploads and repeated delete while cleanup remains pending",
+        "Profile cleanup only deletes an R2 key after D1 confirms it is no longer the current avatar; Cron and authenticated retry process pending jobs"
       ],
       "acceptance_criteria": [
-        "Unlink transaction locks the couple row, rechecks active membership and enqueues cleanup before deleting shared rows",
-        "All shared Moments, reunion, relationship and invitation data is deleted and the couple row is removed",
-        "Couple-scoped The Storage policy and final object-write trigger serialize uploads against unlink so no new object can appear after object enumeration",
-        "Only the requesting account or a trusted secret-key scheduler can claim cleanup jobs",
-        "Storage retry lists existing objects before removal and handles partial deletion safely",
-        "Cleanup job IDs survive app restarts and are reconciled after a lost unlink RPC response",
-        "Completed cleanup receipts clear couple IDs and Storage paths",
-        "Confirmation UI explicitly warns about irreversible deletion and preserves personal accounts/profiles"
-      ]
+        "All D1 migration tests pass on the current branch head",
+        "Invitation redemption replay/concurrency test passes",
+        "Timezone validation edge cases pass",
+        "Workerd R2 delete-failure/retry and expired-lease recovery tests pass",
+        "Workerd upload/unlink race test passes without shared-row or media orphans",
+        "Hosted Cloudflare R2 failure injection and Worker/DO interruption recovery pass in a disposable environment",
+        "Hosted unlink acceptance confirms shared deletion and preserves personal account/avatar data",
+        "Profile avatar replacement/removal persists a cleanup job atomically with the canonical avatar_key change",
+        "Profile cleanup refuses to delete an avatar still referenced by D1 and safely requeues a previously retained key after pointer change",
+        "Profile R2 deletion failure remains pending and completes after retry",
+        "Repeated avatar DELETE does not report cleanup_complete while pending owner jobs remain",
+        "Concurrent avatar uploads leave one canonical avatar and no unreferenced R2 objects"
+      ],
+      "next_action": "Run Moment and profile-avatar failure/retry/concurrency scenarios against disposable hosted Cloudflare D1/R2/Durable Object resources; confirm D1 rows and R2 objects after actual Worker/DO interruption. Do not use production for destructive tests.",
+      "current_evidence": "CI #469 and #472 passed 8 Workerd files / 25 tests, including six profile-avatar cleanup cases, Moment retry/lease recovery and upload/unlink race; 16 Node tests and 40 XCTest also passed. Hosted Cloudflare failure injection and two-device unlink/avatar acceptance remain NOT RUN. Production migrations 0003–0007 remain unapplied."
     },
     {
-      "task_id": "MSGN-014",
-      "title": "Verify unlink cleanup against an owner-approved Supabase project",
+      "task_id": "MSGN-P3-001",
+      "title": "Run two-account and two-physical-iPhone acceptance",
       "status": "BLOCKED",
       "depends_on": [
-        "MSGN-013",
-        "MSGN-009"
+        "MSGN-P0-001",
+        "MSGN-P1-001",
+        "MSGN-P2-001"
       ],
-      "writes": [
-        "Supabase database",
-        "Supabase Storage",
-        "Supabase Edge Functions"
+      "blockers": [
+        "Requires two physical iPhones and two separate test accounts",
+        "Live Apple capability/provider validation remains",
+        "Google OAuth owner credentials remain",
+        "Verified transactional email sender remains"
       ],
-      "blocker": "The connected Supabase account currently returns no projects. Hosted migration, function deployment and two-account acceptance tests require an owner-approved project.",
       "acceptance_criteria": [
-        "Apply migrations 001–006 to an owner-approved hosted project",
-        "Deploy Edge Function and configure Vault-backed scheduled processing",
-        "Verify both former members lose shared database and Storage access",
-        "Verify shared database rows and couple-scoped images are removed while personal profiles remain",
-        "Inject Storage failure after a partial batch and verify a later retry completes",
-        "Verify uploaded media cannot race past an unlink transaction",
-        "Run concurrent unlink and re-pair tests"
-      ]
+        "Independent sign-up/login/logout on both devices",
+        "Invitation create/redeem exactly once and couple membership remains exactly two",
+        "Profile and avatar isolation",
+        "Realtime reunion, relationship history and Moment sync",
+        "Reconnect restores canonical server state",
+        "Password change/reset invalidates stale access and refresh sessions",
+        "Unlink clears shared state on both devices and preserves personal profiles"
+      ],
+      "next_action": "Prepare test matrix and execute when devices and provider configuration are available."
     },
     {
-      "task_id": "MSGN-015",
-      "title": "Validate Supabase migrations and cleanup Edge Function in disposable CI environment",
-      "status": "VERIFYING",
+      "task_id": "MSGN-P4-001",
+      "title": "Apply production D1 migrations and deploy the reviewed Worker",
+      "status": "BLOCKED",
       "depends_on": [
-        "MSGN-013"
+        "MSGN-P0-001",
+        "MSGN-P1-001",
+        "MSGN-P2-001",
+        "MSGN-P3-001"
       ],
-      "writes": [
-        ".github/workflows/ios-build.yml",
-        "backend/supabase/migrations/",
-        "backend/supabase/functions/process-couple-cleanup/index.ts"
+      "blockers": [
+        "Requires explicit owner release approval",
+        "Requires backup/rollback plan and migration preflight",
+        "Migrations 0003-0006 are not applied to remote D1",
+        "Current Worker production version is older than current source"
       ],
       "acceptance_criteria": [
-        "Deno type-checks the cleanup Edge Function",
-        "Supabase CLI starts a disposable local stack",
-        "All six migrations apply through a clean database reset",
-        "CI does not link to or mutate any hosted Supabase project"
+        "Current PR head and CI evidence reviewed",
+        "Remote D1 backup/rollback plan recorded",
+        "Migrations 0003-0007 applied in order and read back",
+        "Worker deployed from the approved branch commit",
+        "Read-back confirms Worker version, D1/R2/DO/rate-limit bindings and Cron",
+        "Live health, auth, private media, unlink and retry smoke tests pass"
       ],
-      "evidence_required": [
-        "Latest GitHub Actions backend-verify job",
-        "Deno check log",
-        "Supabase db reset log"
-      ]
+      "next_action": "Prepare and rehearse migration sequence 0001–0007 on disposable D1; do not mutate production until explicit owner approval.",
+      "current_evidence": "Production read-only D1 inspection shows migrations 0003–0007 are absent from remote schema. Runbook includes 0007_profile_media_cleanup.sql. Latest Worker is undeployed; production migration/deployment remains gated on backup, migration-baseline reconciliation and explicit owner approval."
+    },
+    {
+      "task_id": "MSGN-P5-001",
+      "title": "Finish remaining product and release workflows",
+      "status": "BACKLOG",
+      "depends_on": [
+        "MSGN-P4-001"
+      ],
+      "outstanding": [
+        "Push notifications and reminder delivery",
+        "Universal Links and associated domains",
+        "TestFlight signing and App Store submission preparation",
+        "Physical-device camera, accessibility, offline and reconnect QA",
+        "Operational alerting and cost monitoring"
+      ],
+      "next_action": "After stable deployed backend and P3 acceptance, implement each item against explicit product acceptance criteria."
+    },
+    {
+      "task_id": "MSGN-100X-001",
+      "title": "Maintain durable project checkpoint and evidence ledger",
+      "status": "DONE",
+      "depends_on": [],
+      "acceptance_criteria": [
+        ".100x/STATE.md reflects current verified repo/CI/resource state",
+        ".100x/TASKS.json is authoritative and has clear dependencies/blockers",
+        ".100x/RESOURCE_LEDGER.json contains resource identifiers and remote-vs-source status without secrets",
+        ".100x/DECISIONS.md records durable architectural and release decisions",
+        ".100x/EVIDENCE.md records exact CI runs, test outcomes and unverified areas",
+        "PR #2 description matches current state and remains Draft"
+      ],
+      "next_action": "Create a fresh checkpoint after every major milestone; on resume, reconcile live repo and CI before further writes.",
+      "current_evidence": "Checkpoint files reflect the latest verified app code and CI: #469 fully passed (25 Workerd, 40 XCTest), and #472 fully passed on the workflow-only successor. Production-vs-source schema, hosted/two-device blockers and release approval boundary are recorded."
     }
   ]
 }

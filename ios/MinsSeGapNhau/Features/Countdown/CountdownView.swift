@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct CountdownView: View {
-    @EnvironmentObject private var backend: SupabaseBackend
+    @EnvironmentObject private var backend: CloudflareBackend
     @State private var isDatePickerPresented = false
     @State private var selectedDate = Calendar.current.date(byAdding: .day, value: 30, to: .now) ?? .now
     @State private var remoteDate: Date?
@@ -10,9 +10,9 @@ struct CountdownView: View {
     @State private var realtimeSubscription: SharedRealtimeSubscription?
 
     private var activeDate: Date? { remoteDate }
-    private var sharedRepository: SupabaseSharedSpaceRepository? {
+    private var sharedRepository: CloudflareSharedSpaceRepository? {
         guard backend.currentUserID != nil, let client = backend.client else { return nil }
-        return SupabaseSharedSpaceRepository(client: client)
+        return CloudflareSharedSpaceRepository(client: client)
     }
 
     @MainActor

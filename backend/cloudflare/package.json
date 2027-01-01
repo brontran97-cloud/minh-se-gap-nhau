@@ -1,0 +1,25 @@
+{
+  "name": "minh-se-gap-nhau-cloudflare",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit false --outDir dist",
+    "test": "node --experimental-strip-types --test tests/cleanup-policy.test.ts tests/password-hasher.test.ts tests/rate-limit.test.ts tests/auth-version.test.ts tests/datetime-validation.test.ts",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "test:worker": "vitest run --config vitest.config.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261229.1",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.177.0",
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "vitest": "^5.0.0"
+  },
+  "overrides": {
+    "ws": "8.23.4"
+  }
+}

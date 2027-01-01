@@ -1,3 +1,2 @@
-SUPABASE_URL =
-SUPABASE_PUBLISHABLE_KEY =
-#include? "Supabase.local.xcconfig"
+CLOUDFLARE_API_URL = https://minh-se-gap-nhau-api.brontran97.workers.dev
+#include? "Cloudflare.local.xcconfig"

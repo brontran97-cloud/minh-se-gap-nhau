@@ -1,0 +1,77 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "minh-se-gap-nhau-api",
+  "main": "src/index.ts",
+  "account_id": "3039700898e565e0b9a6d7b10b62327e",
+  "compatibility_date": "2026-12-31",
+  "workers_dev": true,
+  "placement": {
+    "mode": "smart"
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": false,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": false,
+      "persist": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "vars": {
+    "APP_ORIGIN": "minhsegapnhau://auth-callback"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "minh-se-gap-nhau-db",
+      "database_id": "31deb9ef-2ca3-4a4f-81fc-b19fdda56648",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "AUTH_IP_LIMITER",
+      "namespace_id": "20270101",
+      "simple": { "limit": 30, "period": 60 }
+    },
+    {
+      "name": "AUTH_IDENTITY_LIMITER",
+      "namespace_id": "20270102",
+      "simple": { "limit": 5, "period": 60 }
+    }
+  ],
+  "send_email": [
+    {
+      "name": "EMAIL"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "minh-se-gap-nhau-media"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "REALTIME",
+        "class_name": "CoupleRealtimeRoom"
+      }
+    ]
+  },
+  "exports": {
+    "CoupleRealtimeRoom": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  }
+}
