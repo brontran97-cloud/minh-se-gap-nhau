@@ -45,8 +45,8 @@ async function accessToken(userId: string, email: string): Promise<string> {
   return input + "." + base64Url(signature);
 }
 
-async function seedUser(avatarKey: string | null = null) {
-  const id = nextUUID();
+async function seedUser(avatarKey: string | null = null, userId: string = nextUUID()) {
+  const id = userId;
   const email = id + "@test.invalid";
   const now = new Date().toISOString();
   await env.DB.batch([
@@ -75,7 +75,7 @@ describe("Durable profile avatar cleanup", () => {
   it("atomically replaces the avatar and removes the previous object", async () => {
     const userId = nextUUID();
     const oldKey = "profiles/" + userId + "/old.jpg";
-    const user = await seedUser(oldKey);
+    const user = await seedUser(oldKey, userId);
     await env.MEDIA.put(oldKey, jpeg, { httpMetadata: { contentType: "image/jpeg" } });
 
     const response = await uploadAvatar(user.token);
@@ -104,7 +104,7 @@ describe("Durable profile avatar cleanup", () => {
   it("clears the avatar pointer and deletes the object through the durable queue", async () => {
     const userId = nextUUID();
     const avatarKey = "profiles/" + userId + "/delete.jpg";
-    const user = await seedUser(avatarKey);
+    const user = await seedUser(avatarKey, userId);
     await env.MEDIA.put(avatarKey, jpeg, { httpMetadata: { contentType: "image/jpeg" } });
 
     const response = await SELF.fetch("https://worker.test/v1/me/avatar", {
