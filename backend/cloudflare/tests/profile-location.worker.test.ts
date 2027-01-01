@@ -141,7 +141,7 @@ describe("Profile location privacy and lifecycle", () => {
     const pairPayload = await afterClear.json() as { membership: { members: Array<{ user_id: string; location: unknown }> } };
     expect(pairPayload.membership.members.find((member) => member.user_id === first.id)?.location).toBeNull();
 
-    const restored = await authenticatedRequest("/v1/me/location", second.token);
+    const restored = await authenticatedRequest("/v1/me", second.token);
     expect(restored.status).toBe(200);
     const unlink = await authenticatedRequest("/v1/couples/me", first.token, "DELETE");
     expect([200, 202]).toContain(unlink.status);
