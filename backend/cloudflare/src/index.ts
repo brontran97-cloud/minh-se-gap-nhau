@@ -116,7 +116,12 @@ export class CoupleRealtimeRoom extends DurableObject<Env> {
         "INSERT INTO moments (id,couple_id,author_user_id,storage_key,content_type,caption,place_label,location_shared,created_at) VALUES (?,?,?,?,?,?,?,?,?)"
       ).bind(momentId, coupleId, actorId, key, contentType, caption, locationShared ? placeLabel : null, locationShared ? 1 : 0, now).run();
     } catch (error) {
-      await enqueueMediaCleanup(this.env, key, coupleId, actorId);
+      try {
+        await this.env.MEDIA.delete(key);
+      } catch (cleanupError) {
+        await enqueueMediaCleanup(this.env, key, coupleId, actorId);
+        console.error(JSON.stringify({ level: "error", event: "moment_upload_compensation_queued", momentId, error: String(cleanupError) }));
+      }
       throw error;
     }
     this.broadcast({ type: "moment_created", coupleId, actorId, createdAt: now });
@@ -156,6 +161,7 @@ export class CoupleRealtimeRoom extends DurableObject<Env> {
     const coupleId = request.headers.get("X-Couple-Id") ?? "";
     const actorId = request.headers.get("X-Actor-Id") ?? "";
     if (!validUUID(coupleId) || !validUUID(actorId)) return json({ error: "invalid_request" }, 400);
+    if (await this.isClosed()) return json({ error: "couple_already_closing" }, 409);
     const membership = await this.env.DB.prepare(
       "SELECT 1 FROM couple_members WHERE couple_id=? AND user_id=? AND is_active=1"
     ).bind(coupleId, actorId).first();
@@ -847,7 +853,10 @@ async function enqueueMediaCleanup(env: Env, objectKey: string, coupleId: string
   await env.DB.prepare(
     "INSERT INTO media_cleanup_jobs (id,couple_id,object_key,requested_by,status,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?) ON CONFLICT(object_key) DO NOTHING"
   ).bind(id, coupleId, objectKey, requestedBy, now, now).run();
-  return id;
+  const existing = await env.DB.prepare("SELECT id FROM media_cleanup_jobs WHERE object_key=?")
+    .bind(objectKey).first<{ id: string }>();
+  if (!existing) throw new Error("media_cleanup_job_persist_failed");
+  return existing.id;
 }
 
 async function processMediaCleanupJob(env: Env, jobId: string): Promise<boolean> {
