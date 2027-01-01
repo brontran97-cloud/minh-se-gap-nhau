@@ -245,13 +245,11 @@ async function googleOAuthCallback(url: URL, env: Env): Promise<Response> {
   if (!state || !code || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI) return fail("google_oauth_invalid_callback");
 
   const stateHash = await sha256(state);
+  const stateNow = new Date().toISOString();
   const stored = await env.DB.prepare(
-    "SELECT code_verifier,nonce FROM oauth_states WHERE state_hash=? AND consumed_at IS NULL AND expires_at>?"
-  ).bind(stateHash, new Date().toISOString()).first<{ code_verifier: string; nonce: string }>();
+    "UPDATE oauth_states SET consumed_at=? WHERE state_hash=? AND consumed_at IS NULL AND expires_at>? RETURNING code_verifier,nonce"
+  ).bind(stateNow, stateHash, stateNow).first<{ code_verifier: string; nonce: string }>();
   if (!stored) return fail("google_oauth_state_expired");
-
-  await env.DB.prepare("UPDATE oauth_states SET consumed_at=? WHERE state_hash=? AND consumed_at IS NULL")
-    .bind(new Date().toISOString(), stateHash).run();
 
   const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
@@ -324,19 +322,18 @@ async function refreshSession(request: Request, env: Env): Promise<Response> {
   const body = await bodyJson<{ refresh_token?: string }>(request);
   if (!body.refresh_token) return json({ error: "refresh_token_required" }, 400);
   const hash = await sha256(body.refresh_token);
-  const session = await env.DB.prepare(
-    "SELECT s.id,s.user_id,s.expires_at,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.refresh_token_hash=? AND s.revoked_at IS NULL"
-  ).bind(hash).first<{ id: string; user_id: string; expires_at: string; email: string }>();
-  if (!session || Date.parse(session.expires_at) <= Date.now()) return json({ error: "invalid_refresh_token" }, 401);
-  const user = { id: session.user_id, email: session.email };
+  const now = new Date().toISOString();
+  const consumed = await env.DB.prepare(
+    "UPDATE sessions SET revoked_at=? WHERE refresh_token_hash=? AND revoked_at IS NULL AND expires_at>? RETURNING user_id"
+  ).bind(now, hash, now).first<{ user_id: string }>();
+  if (!consumed) return json({ error: "invalid_refresh_token" }, 401);
+  const user = await env.DB.prepare("SELECT id,email FROM users WHERE id=? AND disabled_at IS NULL")
+    .bind(consumed.user_id).first<AuthUser>();
+  if (!user) return json({ error: "account_disabled" }, 403);
   const nextRefresh = randomToken(48);
   const nextHash = await sha256(nextRefresh);
-  const now = new Date().toISOString();
-  await env.DB.batch([
-    env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL").bind(now, session.id),
-    env.DB.prepare("INSERT INTO sessions (id,user_id,refresh_token_hash,created_at,expires_at) VALUES (?,?,?,?,?)")
-      .bind(crypto.randomUUID(), user.id, nextHash, now, new Date(Date.now() + REFRESH_TOKEN_SECONDS * 1000).toISOString())
-  ]);
+  await env.DB.prepare("INSERT INTO sessions (id,user_id,refresh_token_hash,created_at,expires_at) VALUES (?,?,?,?,?)")
+    .bind(crypto.randomUUID(), user.id, nextHash, now, new Date(Date.now() + REFRESH_TOKEN_SECONDS * 1000).toISOString()).run();
   return json({ access_token: await createAccessToken(env, user), refresh_token: nextRefresh, token_type: "Bearer", expires_in: ACCESS_TOKEN_SECONDS });
 }
 
@@ -830,6 +827,7 @@ async function findOrCreateOAuthUser(env: Env, provider: "apple" | "google", sub
   const existing = await env.DB.prepare("SELECT id,email FROM users WHERE " + column + "=?").bind(subject).first<{ id: string; email: string }>();
   if (existing) return existing;
   if (!emailValue) throw new Error("oauth_email_required");
+  if (!emailVerified) throw new Error("oauth_email_not_verified");
   const email = normalizeEmail(emailValue);
   const emailOwner = await env.DB.prepare("SELECT id,email FROM users WHERE email=?").bind(email).first<{ id: string; email: string }>();
   if (emailOwner) {
