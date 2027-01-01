@@ -6,9 +6,12 @@ import { readPrivateMedia } from "./media-access";
 import { enforceIdentityRateLimit, enforceRequestRateLimit, type RateLimitBinding } from "./rate-limit";
 import {
   enqueueMediaCleanup,
+  enqueueProfileMediaCleanup,
   processCleanupJob,
   processCleanupJobs,
   processMediaCleanupJob,
+  processProfileMediaCleanupJob,
+  processProfileMediaCleanupJobs,
   type MediaCleanupEnvironment
 } from "./media-cleanup";
 
@@ -673,27 +676,79 @@ async function uploadProfileAvatar(request: Request, env: Env, user: AuthUser): 
   if (contentType !== "image/jpeg") return json({ error: "unsupported_image_type" }, 415);
   const bytes = await readLimitedBody(request, MAX_IMAGE_BYTES);
   if (!bytes || !isValidImageBytes(new Uint8Array(bytes), contentType)) return json({ error: "invalid_image_content" }, 415);
-  const previous = await env.DB.prepare("SELECT avatar_key FROM profiles WHERE user_id=?").bind(user.id).first<{ avatar_key: string | null }>();
+
+  const profile = await env.DB.prepare("SELECT avatar_key FROM profiles WHERE user_id=?")
+    .bind(user.id).first<{ avatar_key: string | null }>();
+  if (!profile) return json({ error: "profile_not_found" }, 404);
+
+  const previousKey = profile.avatar_key;
   const key = "profiles/" + user.id + "/" + crypto.randomUUID() + ".jpg";
+  const now = new Date().toISOString();
   await env.MEDIA.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { ownerId: user.id } });
+
+  let results: D1Result<unknown>[];
   try {
-    await env.DB.prepare("UPDATE profiles SET avatar_key=?,updated_at=? WHERE user_id=?")
-      .bind(key, new Date().toISOString(), user.id).run();
+    results = await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO profile_media_cleanup_jobs (id,owner_user_id,object_key,status,created_at,updated_at) SELECT ?,user_id,avatar_key,'pending',?,? FROM profiles WHERE user_id=? AND avatar_key IS ? AND avatar_key IS NOT NULL ON CONFLICT(object_key) DO NOTHING"
+      ).bind(crypto.randomUUID(), now, now, user.id, previousKey),
+      env.DB.prepare("UPDATE profiles SET avatar_key=?,updated_at=? WHERE user_id=? AND avatar_key IS ?")
+        .bind(key, now, user.id, previousKey)
+    ]);
   } catch (error) {
-    await env.MEDIA.delete(key);
+    // Reconcile an uncertain D1 result before deciding whether the new object is orphaned.
+    try {
+      const current = await env.DB.prepare("SELECT avatar_key FROM profiles WHERE user_id=?")
+        .bind(user.id).first<{ avatar_key: string | null }>();
+      if (current?.avatar_key !== key) {
+        const orphanJobId = await enqueueProfileMediaCleanup(env, key, user.id);
+        await processProfileMediaCleanupJob(env, orphanJobId);
+      }
+    } catch (cleanupError) {
+      console.error(JSON.stringify({ level: "error", event: "avatar_upload_compensation_deferred", userId: user.id, key, error: String(cleanupError) }));
+    }
     throw error;
   }
-  if (previous?.avatar_key) await env.MEDIA.delete(previous.avatar_key);
-  return json({ avatar_key: key });
+
+  if (Number(results[1]?.meta?.changes ?? 0) !== 1) {
+    const orphanJobId = await enqueueProfileMediaCleanup(env, key, user.id);
+    await processProfileMediaCleanupJob(env, orphanJobId);
+    return json({ error: "profile_update_conflict" }, 409);
+  }
+
+  let previousCleanupComplete = true;
+  if (previousKey) {
+    const job = await env.DB.prepare("SELECT id FROM profile_media_cleanup_jobs WHERE object_key=?")
+      .bind(previousKey).first<{ id: string }>();
+    previousCleanupComplete = job
+      ? await processProfileMediaCleanupJob(env, job.id)
+      : false;
+  }
+  return json({ avatar_key: key, previous_avatar_cleanup_complete: previousCleanupComplete });
 }
 
 async function deleteProfileAvatar(env: Env, user: AuthUser): Promise<Response> {
   const profile = await env.DB.prepare("SELECT avatar_key FROM profiles WHERE user_id=?")
     .bind(user.id).first<{ avatar_key: string | null }>();
-  if (profile?.avatar_key) await env.MEDIA.delete(profile.avatar_key);
-  await env.DB.prepare("UPDATE profiles SET avatar_key=NULL,updated_at=? WHERE user_id=?")
-    .bind(new Date().toISOString(), user.id).run();
-  return json({ deleted: true });
+  if (!profile?.avatar_key) return json({ deleted: true, cleanup_complete: true });
+
+  const objectKey = profile.avatar_key;
+  const now = new Date().toISOString();
+  const results = await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO profile_media_cleanup_jobs (id,owner_user_id,object_key,status,created_at,updated_at) SELECT ?,user_id,avatar_key,'pending',?,? FROM profiles WHERE user_id=? AND avatar_key=? ON CONFLICT(object_key) DO NOTHING"
+    ).bind(crypto.randomUUID(), now, now, user.id, objectKey),
+    env.DB.prepare("UPDATE profiles SET avatar_key=NULL,updated_at=? WHERE user_id=? AND avatar_key=?")
+      .bind(now, user.id, objectKey)
+  ]);
+  if (Number(results[1]?.meta?.changes ?? 0) !== 1) {
+    return json({ error: "profile_update_conflict" }, 409);
+  }
+
+  const job = await env.DB.prepare("SELECT id FROM profile_media_cleanup_jobs WHERE object_key=?")
+    .bind(objectKey).first<{ id: string }>();
+  const complete = job ? await processProfileMediaCleanupJob(env, job.id) : false;
+  return json({ deleted: true, cleanup_complete: complete }, complete ? 200 : 202);
 }
 
 async function createCouple(env: Env, user: AuthUser): Promise<Response> {
@@ -913,7 +968,8 @@ async function retryCleanup(env: Env, user: AuthUser): Promise<Response> {
   let complete = true;
   for (const job of coupleJobs.results ?? []) complete = (await processCleanupJob(env, job.id)) && complete;
   for (const job of mediaJobs.results ?? []) complete = (await processMediaCleanupJob(env, job.id)) && complete;
-  return json({ cleanup_complete: complete });
+  const profileComplete = await processProfileMediaCleanupJobs(env, 10, user.id);
+  return json({ cleanup_complete: profileComplete && complete });
 }
 
 async function pruneExpiredAuthData(env: Env): Promise<void> {
