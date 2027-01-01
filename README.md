@@ -38,9 +38,9 @@ Out of scope for MVP: chat, public social feed, public profiles, multi-album pho
 ## Privacy and safety
 
 - Location is opt-in for an individual photo only; no background tracking or location history.
-- Photo media is private and accessible only to the two authenticated couple members.
+- Photo media is private in R2 and accessible only through authenticated Worker routes.
 - Remove embedded EXIF location metadata unless the user intentionally attaches a location to that specific post.
-- Never trust a couple ID supplied by the client as proof of access; enforce membership in the backend and storage policies.
+- Never trust a couple ID supplied by the client as proof of access; derive active membership from D1 on every couple-scoped request.
 
 ## Typography and accessibility
 
@@ -52,7 +52,7 @@ Out of scope for MVP: chat, public social feed, public profiles, multi-album pho
 ## Architecture
 
 - iOS: SwiftUI + AVFoundation + PhotosUI + WidgetKit + App Groups.
-- Backend: Supabase Auth, PostgreSQL, Realtime, Row Level Security and private Storage.
+- Backend: Cloudflare Workers, D1, R2 and Durable Objects WebSockets. Authentication, authorization and session rotation are implemented in the Worker.
 - Notifications: APNs for explicit partner activity and optional milestone reminders.
 - Store event timestamps in UTC with IANA timezone context. Store the relationship start as a date-only value in the couple's agreed calendar timezone.
 
@@ -64,7 +64,7 @@ ios/
     Debug.xcconfig
     Release.xcconfig
     Shared.xcconfig
-    Supabase.local.xcconfig.example
+    Cloudflare.local.xcconfig.example
   MinsSeGapNhau/
     App/
     Core/
@@ -80,11 +80,10 @@ ios/
   MinsSeGapNhauTests/
   MinsSeGapNhauWidgets/
 backend/
-  supabase/
-    config.toml
+  cloudflare/
     migrations/
-    functions/
-      process-couple-cleanup/
+    src/
+      index.ts
 docs/
 .100x/
 .github/
@@ -93,7 +92,7 @@ docs/
 
 ## Status
 
-This repository contains the original SwiftUI countdown core and backend MVP baseline. The relationship/moments feature branch adds native UI groundwork and updated architecture specifications. Supabase resources, native build, camera permission flow, two-account synchronization and physical-device verification must be completed and tested before these features are considered production-ready.
+The Cloudflare migration branch contains a D1 schema, Workers API, private R2 media handling, Durable Objects realtime channel, scheduled cleanup worker, and SwiftUI API client/repositories. D1 migrations 0001–0002 have been applied to the project database and a Worker deployment has been created. CI and hosted two-account acceptance tests must pass before production readiness can be claimed.
 
 ## Language convention
 
