@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit false --outDir dist"
+    "build": "tsc --noEmit false --outDir dist",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261229.1",
