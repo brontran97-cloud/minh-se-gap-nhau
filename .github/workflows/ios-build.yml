@@ -29,6 +29,9 @@ jobs:
       - name: Type-check Cloudflare Worker
         run: npm run --prefix backend/cloudflare typecheck
 
+      - name: Test Cloudflare cleanup policy
+        run: npm run --prefix backend/cloudflare test
+
       - name: Build Cloudflare Worker bundle
         run: npm run --prefix backend/cloudflare build
 
