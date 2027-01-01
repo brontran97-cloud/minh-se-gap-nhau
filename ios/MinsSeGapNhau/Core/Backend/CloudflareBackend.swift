@@ -99,6 +99,8 @@ final class CloudflareBackend: NSObject, ObservableObject, ASWebAuthenticationPr
                 "/v1/auth/password/update",
                 body: PasswordUpdateRequest(password: password)
             )
+            await client.clearSession()
+            state = .signedOut
         }
     }
 
