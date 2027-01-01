@@ -162,6 +162,7 @@ export class CoupleRealtimeRoom extends DurableObject<Env> {
     if (!membership) return json({ error: "couple_required" }, 409);
     await this.ctx.storage.put("closed", true);
     await this.ctx.storage.put("closed_at", Date.now());
+    await this.ctx.storage.put("couple_id", coupleId);
     return json({ closed: true });
   }
 
@@ -174,6 +175,7 @@ export class CoupleRealtimeRoom extends DurableObject<Env> {
     if (active) {
       await this.ctx.storage.delete("closed");
       await this.ctx.storage.delete("closed_at");
+      await this.ctx.storage.delete("couple_id");
     }
     return json({ reopened: Boolean(active) });
   }
@@ -181,14 +183,17 @@ export class CoupleRealtimeRoom extends DurableObject<Env> {
   private async isClosed(): Promise<boolean> {
     if (!(await this.ctx.storage.get<boolean>("closed"))) return false;
     const closedAt = await this.ctx.storage.get<number>("closed_at") ?? Date.now();
-    if (Date.now() - closedAt < 60_000) return true;
+    if (Date.now() - closedAt < 5 * 60_000) return true;
     // Recover a stale close gate only if the unlink transaction never removed membership.
+    const coupleId = await this.ctx.storage.get<string>("couple_id");
+    if (!coupleId) return true;
     const active = await this.env.DB.prepare(
-      "SELECT 1 FROM couple_members WHERE is_active=1 AND couple_id=(SELECT couple_id FROM couples WHERE id=?) LIMIT 1"
-    ).bind(this.ctx.id.toString()).first();
+      "SELECT 1 FROM couple_members WHERE is_active=1 AND couple_id=? LIMIT 1"
+    ).bind(coupleId).first();
     if (active) {
       await this.ctx.storage.delete("closed");
       await this.ctx.storage.delete("closed_at");
+      await this.ctx.storage.delete("couple_id");
       return false;
     }
     return true;
@@ -829,8 +834,8 @@ async function processCleanupJobs(env: Env, limit: number): Promise<void> {
   const [coupleJobs, mediaJobs] = await Promise.all([
     env.DB.prepare("SELECT id FROM cleanup_jobs WHERE status<>'completed' ORDER BY updated_at LIMIT ?")
       .bind(limit).all<{ id: string }>(),
-    env.DB.prepare("SELECT id FROM media_cleanup_jobs WHERE status<>'completed' ORDER BY updated_at LIMIT ?")
-      .bind(limit).all<{ id: string }>()
+    env.DB.prepare("SELECT id FROM media_cleanup_jobs WHERE status<>'completed' AND (next_attempt_at IS NULL OR next_attempt_at<=?) ORDER BY updated_at LIMIT ?")
+      .bind(new Date().toISOString(), limit).all<{ id: string }>()
   ]);
   for (const job of coupleJobs.results ?? []) await processCleanupJob(env, job.id);
   for (const job of mediaJobs.results ?? []) await processMediaCleanupJob(env, job.id);
@@ -849,8 +854,8 @@ async function processMediaCleanupJob(env: Env, jobId: string): Promise<boolean>
   const now = new Date().toISOString();
   const leaseUntil = new Date(Date.now() + 2 * 60 * 1000).toISOString();
   const job = await env.DB.prepare(
-    "UPDATE media_cleanup_jobs SET status='processing',attempts=attempts+1,updated_at=?,lease_until=? WHERE id=? AND (status='pending' OR (status='processing' AND lease_until<?)) RETURNING object_key"
-  ).bind(now, leaseUntil, jobId, now).first<{ object_key: string }>();
+    "UPDATE media_cleanup_jobs SET status='processing',attempts=attempts+1,updated_at=?,lease_until=? WHERE id=? AND (status='pending' OR (status='processing' AND lease_until<?)) AND (next_attempt_at IS NULL OR next_attempt_at<=?) RETURNING object_key,attempts"
+  ).bind(now, leaseUntil, jobId, now, now).first<{ object_key: string; attempts: number }>();
   if (!job) {
     const existing = await env.DB.prepare("SELECT status FROM media_cleanup_jobs WHERE id=?").bind(jobId).first<{ status: string }>();
     return existing?.status === "completed";
@@ -863,7 +868,7 @@ async function processMediaCleanupJob(env: Env, jobId: string): Promise<boolean>
     ).bind(completedAt, completedAt, jobId).run();
     return true;
   } catch (error) {
-    const retryAt = new Date(Date.now() + Math.min(60 * 60 * 1000, 1000 * 2 ** Math.min(10, 1))).toISOString();
+    const retryAt = new Date(Date.now() + Math.min(60 * 60 * 1000, 1000 * 2 ** Math.min(10, job.attempts))).toISOString();
     await env.DB.prepare(
       "UPDATE media_cleanup_jobs SET status='pending',updated_at=?,lease_until=NULL,next_attempt_at=?,last_error=? WHERE id=?"
     ).bind(new Date().toISOString(), retryAt, String(error).slice(0, 500), jobId).run();
