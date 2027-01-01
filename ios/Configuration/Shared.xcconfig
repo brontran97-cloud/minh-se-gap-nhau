@@ -1,2 +1,2 @@
-CLOUDFLARE_API_URL =
+CLOUDFLARE_API_URL = https://minh-se-gap-nhau-api.brontran97.workers.dev
 #include? "Cloudflare.local.xcconfig"
