@@ -700,10 +700,21 @@ async function uploadProfileAvatar(request: Request, env: Env, user: AuthUser): 
     try {
       const current = await env.DB.prepare("SELECT avatar_key FROM profiles WHERE user_id=?")
         .bind(user.id).first<{ avatar_key: string | null }>();
-      if (current?.avatar_key !== key) {
-        const orphanJobId = await enqueueProfileMediaCleanup(env, key, user.id);
-        await processProfileMediaCleanupJob(env, orphanJobId);
+      if (current?.avatar_key === key) {
+        let previousCleanupComplete = true;
+        if (previousKey) {
+          const previousJob = await env.DB.prepare(
+            "SELECT id FROM profile_media_cleanup_jobs WHERE object_key=?"
+          ).bind(previousKey).first<{ id: string }>();
+          previousCleanupComplete = previousJob
+            ? await processProfileMediaCleanupJob(env, previousJob.id)
+            : false;
+        }
+        return json({ avatar_key: key, previous_avatar_cleanup_complete: previousCleanupComplete });
       }
+
+      const orphanJobId = await enqueueProfileMediaCleanup(env, key, user.id);
+      await processProfileMediaCleanupJob(env, orphanJobId);
     } catch (cleanupError) {
       console.error(JSON.stringify({ level: "error", event: "avatar_upload_compensation_deferred", userId: user.id, key, error: String(cleanupError) }));
     }
