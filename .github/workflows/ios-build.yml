@@ -29,7 +29,7 @@ jobs:
       - name: Report Cloudflare dependency advisories
         run: |
           npm audit --prefix backend/cloudflare --json > /tmp/cloudflare-npm-audit.json || true
-          node -e 'const a=require("/tmp/cloudflare-npm-audit.json"); console.log(JSON.stringify(a.metadata?.vulnerabilities ?? {})); for (const [name, item] of Object.entries(a.vulnerabilities ?? {})) console.log(JSON.stringify({name,severity:item.severity,range:item.range,via:item.via,fixAvailable:item.fixAvailable},null,2));'
+          node -e 'const a=require("/tmp/cloudflare-npm-audit.json"); const v=a.metadata?.vulnerabilities ?? {}; console.log(JSON.stringify(v)); for (const [name, item] of Object.entries(a.vulnerabilities ?? {})) console.log(JSON.stringify({name,severity:item.severity,range:item.range,via:item.via,fixAvailable:item.fixAvailable},null,2)); if ((v.high ?? 0) > 0 || (v.critical ?? 0) > 0) process.exit(1);'
           npm ls --all wrangler miniflare ws @cloudflare/vitest-plugin || true
 
       - name: Type-check Cloudflare Worker
