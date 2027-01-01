@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { cleanupLeaseUntil, cleanupRetryAt } from "./cleanup-policy";
 
 interface Env {
   DB: D1Database;
@@ -861,7 +862,7 @@ async function enqueueMediaCleanup(env: Env, objectKey: string, coupleId: string
 
 async function processMediaCleanupJob(env: Env, jobId: string): Promise<boolean> {
   const now = new Date().toISOString();
-  const leaseUntil = new Date(Date.now() + 2 * 60 * 1000).toISOString();
+  const leaseUntil = cleanupLeaseUntil();
   const job = await env.DB.prepare(
     "UPDATE media_cleanup_jobs SET status='processing',attempts=attempts+1,updated_at=?,lease_until=? WHERE id=? AND (status='pending' OR (status='processing' AND lease_until<?)) AND (next_attempt_at IS NULL OR next_attempt_at<=?) RETURNING object_key,attempts"
   ).bind(now, leaseUntil, jobId, now, now).first<{ object_key: string; attempts: number }>();
@@ -877,7 +878,7 @@ async function processMediaCleanupJob(env: Env, jobId: string): Promise<boolean>
     ).bind(completedAt, completedAt, jobId).run();
     return true;
   } catch (error) {
-    const retryAt = new Date(Date.now() + Math.min(60 * 60 * 1000, 1000 * 2 ** Math.min(10, job.attempts))).toISOString();
+    const retryAt = cleanupRetryAt(job.attempts);
     await env.DB.prepare(
       "UPDATE media_cleanup_jobs SET status='pending',updated_at=?,lease_until=NULL,next_attempt_at=?,last_error=? WHERE id=?"
     ).bind(new Date().toISOString(), retryAt, String(error).slice(0, 500), jobId).run();
