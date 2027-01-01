@@ -54,6 +54,7 @@ actor CloudflareAPIClient {
     private let baseURL: URL
     private let session: URLSession
     private var accessToken: String?
+    private var accessTokenExpiresAt: Date?
     private var refreshToken: String?
     private var currentUser: CloudflareAuthSession.User?
 
@@ -65,6 +66,7 @@ actor CloudflareAPIClient {
 
     func setSession(_ value: CloudflareAuthSession) {
         accessToken = value.accessToken
+        accessTokenExpiresAt = Date().addingTimeInterval(TimeInterval(max(value.expiresIn - 60, 60)))
         refreshToken = value.refreshToken
         currentUser = value.user
         CloudflareTokenStore.save(value.refreshToken)
@@ -72,6 +74,7 @@ actor CloudflareAPIClient {
 
     func clearSession() {
         accessToken = nil
+        accessTokenExpiresAt = nil
         refreshToken = nil
         currentUser = nil
         CloudflareTokenStore.clear()
@@ -84,7 +87,12 @@ actor CloudflareAPIClient {
         let body = try JSONEncoder().encode(RefreshRequest(refreshToken: refreshToken))
         let request = try makeRequest(path: "/v1/auth/refresh", method: "POST", body: body, authenticated: false)
         let (data, response) = try await session.data(for: request)
-        try validate(response: response, data: data)
+        do {
+            try validate(response: response, data: data)
+        } catch let error as CloudflareAPIError where error.statusCode == 401 {
+            clearSession()
+            throw error
+        }
         let value = try JSONDecoder().decode(CloudflareAuthSession.self, from: data)
         setSession(value)
         return value.user
@@ -165,7 +173,9 @@ actor CloudflareAPIClient {
     }
 
     func webSocketRequest(path: String) async throws -> URLRequest {
-        if accessToken == nil, refreshToken != nil { _ = try await restoreSession() }
+        if refreshToken != nil, accessTokenExpiresAt.map({ $0 <= Date().addingTimeInterval(30) }) ?? true {
+            _ = try await restoreSession()
+        }
         guard let accessToken else { throw CloudflareAPIError(statusCode: 401, code: "authentication_required") }
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
         components?.scheme = baseURL.scheme == "https" ? "wss" : "ws"
