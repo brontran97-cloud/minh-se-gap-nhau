@@ -31,7 +31,8 @@ Native SwiftUI app for exactly two partners:
 ## Implemented in feature-branch source
 
 - [x] Workers API for email/password, Apple identity-token validation and Google Authorization Code + PKCE.
-- [x] D1 migrations 0001–0006 in source.
+- [x] D1 migrations 0001–0007 in source.
+- [x] Personal avatar replacement/removal uses a dedicated retryable D1/R2 cleanup queue, guarded by the canonical D1 avatar_key.
 - [x] One active couple/account and maximum-two-member database guards, including membership reactivation.
 - [x] Durable per-object R2 cleanup jobs with unique keys, leases, attempt counter and bounded exponential retry.
 - [x] Couple-scoped serialization, Durable Object upload write-ahead intents and alarm recovery.
@@ -49,27 +50,29 @@ Native SwiftUI app for exactly two partners:
 
 ## Latest CI evidence
 
-### Latest completed run #434 — run ID `53095175758`
-Commit: `c29b320680c7d0108e0af249a93b7a68284b127e`
+### Latest complete application-source CI #469 — run ID 53112055820
 
-- Cloudflare verification: **PASSED**.
-- Workerd: **16 tests passed in 5 files**.
+Validated code commit: becd51447c9f1ad219242746f6fa273b270ba15d.
+
+Cloudflare verify job:
+- Dependency audit: **0 vulnerabilities**.
+- Worker TypeScript type-check: **PASSED**.
+- Node unit tests: **16 passed**.
+- Workerd D1/R2/Durable Object integration: **8 files, 25 tests passed**.
 - Worker bundle build and Wrangler dry-run: **PASSED**.
-- Dependency audit: **PASSED**, no High/Critical advisories.
-- Worker type-check: **PASSED**.
-- Cleanup policy and Workerd D1/R2/DO integration suite: **PASSED**; includes current migrations/tests through 0006.
-- Worker bundle build: **PASSED**.
-- Wrangler dry-run: **PASSED**.
-- XcodeGen and WidgetKit metadata: **PASSED**.
+
+iOS job:
+- XcodeGen and WidgetKit metadata validation: **PASSED**.
 - iOS Simulator build: **PASSED**.
 - XCTest: **40 tests, 0 failures; TEST SUCCEEDED**.
 
-### Other confirmed runs
+### Current PR-head CI #472 — run ID 53112571871
 
-- #394, run ID `53094172344`, same commit: Cloudflare verification passed; iOS job was still running at last read.
-- #350, run ID `53092147361`: full workflow passed on an earlier source snapshot.
-- #324, run ID `53087123838`: both Cloudflare verification and iOS/XCTest passed on the baseline snapshot.
+Current branch head: 9e28252a1ce0b433501b29ef2a0eff632682954a. The only commit after the tested application source modifies the GitHub Actions concurrency key in `.github/workflows/ios-build.yml`; no Swift, Worker, migration or test source changed. CI #472 passed both Cloudflare verification and iOS build/test on this exact PR head. Cloudflare passed 8 Workerd files / 25 tests; iOS passed 40 XCTest with 0 failures.
 
+### Verification boundaries
+
+Workerd tests run against simulated D1/R2/Durable Object bindings with controlled fixtures. They do not constitute hosted Cloudflare failure-injection, real OAuth/email provider checks or two-device acceptance.
 ## Production D1 read-back — 2027-01-01
 
 Read-only inspection of the production D1 database confirmed:
@@ -81,7 +84,7 @@ Read-only inspection of the production D1 database confirmed:
 
 Therefore:
 - Migrations 0001–0002 are present in the production schema.
-- Migrations 0003–0006 exist in source but have NOT been applied to production.
+- Migrations 0003–0007 exist in source but have NOT been applied to production.
 - No user accounts, couples, invitations, Moments or audit events currently exist in production D1.
 
 ## Deployed Worker state
@@ -126,7 +129,7 @@ NOT RUN. Requires two physical iPhones, two separate test accounts, live Apple/G
 
 ## P4 — Production migration / deployment
 
-NOT RUN. Remote D1 migrations 0003–0006 are not applied and the latest Worker is not deployed. A production migration/deployment runbook and rollback plan are required; apply/deploy only after explicit owner approval.
+NOT RUN. Remote D1 migrations 0003–0007 are not applied and the latest Worker is not deployed. A production migration/deployment runbook and rollback plan are required; apply/deploy only after explicit owner approval.
 
 ## P5 — Remaining product completion
 

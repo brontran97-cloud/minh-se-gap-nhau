@@ -22,6 +22,7 @@ D1 database ID: `31deb9ef-2ca3-4a4f-81fc-b19fdda56648`.
 - 16 tables are present.
 - `cleanup_jobs.lease_until` is absent.
 - `media_cleanup_jobs` is absent.
+- `profile_media_cleanup_jobs` is absent.
 - `users.auth_version` is absent.
 - `sessions.auth_version` is absent.
 - `couple_members_max_two` INSERT trigger is present.
@@ -30,7 +31,7 @@ D1 database ID: `31deb9ef-2ca3-4a4f-81fc-b19fdda56648`.
 - Counts of users, couples, memberships, Moments, invitations and audit events were zero.
 - No `d1_migrations` table was visible in `sqlite_master`; migration history must be reconciled from schema artifacts before using Wrangler migrations.
 
-The remote schema therefore does not contain migrations 0003–0006. Do not deploy the current Worker before those changes are applied.
+The remote schema therefore does not contain migrations 0003–0007. Do not deploy the current Worker before those changes are applied.
 
 ## Phase 0 — preflight and baseline capture
 
@@ -44,12 +45,13 @@ The remote schema therefore does not contain migrations 0003–0006. Do not depl
    - `SELECT name,sql FROM sqlite_master WHERE type='trigger'`
    - `SELECT name FROM sqlite_master WHERE type='table'`
 5. Record row counts for all user/shared tables and inspect any non-zero results before migration.
-6. Compare current production objects to all migration files 0001–0006. Because no migration ledger table was observed, do not assume `wrangler d1 migrations apply --remote` will skip the existing base schema. Confirm that migrations 0001/0002 are safe to re-run or reconcile the migration baseline in a controlled manner before applying the pending migrations.
-7. Confirm additive migrations 0003–0006 against the baseline:
+6. Compare current production objects to all migration files 0001–0007. No `d1_migrations` ledger was observed. Migrations 0001/0002 use `CREATE TABLE/INDEX/TRIGGER IF NOT EXISTS` and contain no data backfill, but rehearse their re-run against a disposable copy and verify object definitions before allowing Wrangler to create the ledger and record them. Never manually mark migrations applied without schema proof.
+7. Confirm additive migrations 0003–0007 against the baseline:
    - 0003 adds `cleanup_jobs.lease_until`, creates `media_cleanup_jobs` and indexes.
    - 0004 adds `users.auth_version`.
    - 0005 adds `sessions.auth_version` and its active-session index.
    - 0006 adds the couple-member reactivation trigger.
+   - 0007 creates `profile_media_cleanup_jobs` and its owner/status indexes for retryable profile avatar deletion.
 8. Run the same migration sequence against a fresh local D1 and a disposable staging D1; compare schemas and run the Worker integration suite.
 
 ## Phase 1 — apply schema (owner-approved release step only)
@@ -64,6 +66,7 @@ The remote schema therefore does not contain migrations 0003–0006. Do not depl
    - `0004_auth_version.sql`
    - `0005_session_auth_version.sql`
    - `0006_member_reactivation_guard.sql`
+   - `0007_profile_media_cleanup.sql`
 5. Read back columns, tables, indexes, and triggers. Verify all expected objects before deploying Worker code.
 6. Run a controlled D1 acceptance query/test after schema changes.
 
@@ -85,8 +88,11 @@ The remote schema therefore does not contain migrations 0003–0006. Do not depl
 - Private Moment media requires exact active metadata; deleted Moment returns 404 even while cleanup is pending.
 - Invitation token can be redeemed once; replay/expired token denied.
 - Moment upload/delete and per-object cleanup retry work.
-- Unlink clears shared rows and couple R2 prefix while preserving personal account/avatar objects.
-- Cron and manual retry complete pending cleanup jobs.
+- Profile avatar replacement/removal changes the canonical D1 pointer and creates an owner-scoped cleanup job in the same D1 batch.
+- Profile avatar R2 deletion failure remains pending and succeeds on retry; repeated delete returns `202` until no outstanding owner jobs remain.
+- A cleanup job never deletes an avatar that is still the current D1 `avatar_key`.
+- Unlink clears shared rows and the couple Moments R2 prefix while preserving personal accounts and avatar objects.
+- Cron and manual retry complete pending couple, Moment and profile-avatar cleanup jobs.
 
 Use disposable/test accounts only. Do not use real user photos as test fixtures.
 

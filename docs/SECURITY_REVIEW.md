@@ -28,7 +28,7 @@ A successful type-check/build/test does not prove deployed configuration, provid
 | SEC-08 | Medium | Email verification/reset token selection and consumption were separate operations, permitting a race on concurrent redemption. | Token consumption uses conditional `UPDATE ... RETURNING` to claim a valid unused token once. | Source change and previous Cloudflare CI pass; concurrency acceptance still needed. |
 | SEC-09 | Medium | Logout cannot revoke an already issued stateless access token immediately. | Access JWT lifetime remains 15 minutes; refresh token is revoked on logout. Password change/reset is additionally protected by auth_version. | Accepted residual limitation for this MVP; an access token stolen before logout can remain usable until its short expiry. A per-session token ID/denylist could remove this window later. |
 | SEC-10 | Medium | Rate limits are not a global, exact anti-abuse counter. | Cloudflare Rate Limiting bindings are configured by route/IP and identity hash. | Residual platform limitation: Cloudflare rate-limit counters are approximate and evaluated at locations. Add edge WAF/bot controls and monitoring before broad public onboarding. |
-| SEC-11 | Medium | Replacing a profile avatar can leave an unreferenced old R2 object if deletion fails. | Current D1 authorization prevents the previous key from being served once avatar_key changes. | Storage cleanup durability is not yet implemented/tested for profile avatars; does not currently bypass authorization, but can leave orphan storage. |
+| SEC-11 | Medium | Replacing or removing a profile avatar could leave an orphan R2 object when deletion failed. | Migration 0007 adds an owner-scoped `profile_media_cleanup_jobs` outbox. Avatar replacement/removal commits the cleanup job and canonical `avatar_key` update in one D1 batch; the worker checks the current D1 pointer before deleting, uses leases/backoff, and retries via Cron/manual cleanup. Repeated delete requests do not claim completion while jobs remain pending. | Six Workerd tests cover replacement, deletion, R2 failure/retry, current-avatar protection/requeue, concurrent uploads and repeated deletion while cleanup is pending. CI #469 passed 25 Workerd tests. Hosted R2 failure injection remains NOT RUN; migration 0007 is not deployed. |
 | SEC-12 | High release gate | Live provider, two-device and production unlink/media behavior have not been independently accepted. | Automated tests cover source-level D1/R2/DO paths; live provider and two-device acceptance remain a separate release gate. | NOT VERIFIED. Requires provider credentials/capabilities, verified email sender and two physical iPhones. |
 
 ## Controls now in source
@@ -44,7 +44,7 @@ A successful type-check/build/test does not prove deployed configuration, provid
 
 ## Verification still required
 
-1. CI #434 is green for source snapshot c29b320: both Cloudflare verification and 40 iOS XCTest passed. Preserve CI as a gate on subsequent code changes.
+1. CI #469 is green for application-source commit becd514: 8 Workerd files / 25 tests and 40 iOS XCTest passed; CI #472 revalidated current PR head 9e28252 with both CI jobs green. Preserve CI as a gate on subsequent source changes.
 2. Test Cloudflare Rate Limiting behavior after an approved deployment and confirm namespaces/bindings/read-back. Do not assume the per-location approximate counter is a global quota.
 3. Run R2 deletion failure injection and confirm durable retry after a Worker/DO interruption.
 4. Run concurrent invite redemption and upload/unlink against a disposable hosted environment.
@@ -69,8 +69,8 @@ The production database was queried read-only after the latest source migrations
 - The only `couple_members_*` trigger is `couple_members_max_two` on INSERT; the reactivation UPDATE trigger is absent.
 - Counts for users, couples, couple_members, moments, invitations and audit_events are all zero.
 
-Therefore migrations 0003, 0004, 0005 and 0006 remain source-only and have NOT been applied to production D1. The current deployed Worker is not the latest branch build. These are intentional deployment blockers, not missing code.
+Therefore migrations 0003, 0004, 0005, 0006 and 0007 remain source-only and have NOT been applied to production D1. The current deployed Worker is not the latest branch build. These are intentional deployment blockers, not missing code.
 
 ## Release verdict
 
-**NOT READY FOR PRODUCTION.** Source-level risk reduction is meaningful, but CI #376, deployed binding verification, live provider tests, hosted failure injection and two-device acceptance remain release gates. This document is a self-review, not an independent security audit.
+**NOT READY FOR PRODUCTION.** Source-level risk reduction is meaningful and current application-source CI #469 is green, but deployed binding verification, live provider tests, hosted failure injection, two-device acceptance and independent security review remain release gates. This document is a self-review, not an independent security audit.

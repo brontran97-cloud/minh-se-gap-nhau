@@ -80,7 +80,7 @@ See docs/SECURITY_REVIEW.md for the findings, evidence, residual risks and remai
 - Apple Sign In source is implemented; App ID capability and a live identity-token test remain release gates.
 - Google OAuth Authorization Code + PKCE source is implemented; owner-supplied Google OAuth credentials and a live callback test remain release gates.
 - Worker URL is `https://minh-se-gap-nhau-api.brontran97.workers.dev`. The workers.dev subdomain has been enabled; HTTP health and authenticated runtime flows still require independent verification.
-- Latest complete Cloudflare CI run #434 passed Worker type-check, unit tests, Workerd D1/R2/DO tests (5 files / 16 tests), bundle build and Wrangler dry-run; the same run passed iOS Simulator build and 40 XCTest with 0 failures. This verifies the feature-branch source and simulated D1 migrations, not the remote production schema or hosted integration flows.
+- Latest complete application-source CI #469 (run ID `53112055820`, commit `becd514`) passed both jobs: 16 Node unit tests, 8 Workerd files / 25 tests, Worker type-check/build, Wrangler dry-run, and iOS Simulator build with 40 XCTest / 0 failures. PR-head CI #472 (run ID `53112571871`) passed both Cloudflare verification and iOS build/test on commit `9e28252` after a workflow-only concurrency change. These are Workerd/local tests, not hosted Cloudflare failure-injection or two-device acceptance.
 - Two-account/two-device synchronization, R2 media privacy and unlink/retry acceptance tests are not yet complete.
 
 
@@ -96,10 +96,11 @@ The current implementation follows a couple-scoped media lifecycle:
 - `migrations/0004_auth_version.sql` adds account access-token version invalidation.
 - `migrations/0005_session_auth_version.sql` binds refresh sessions to the account auth version, fencing password-reset/refresh races.
 - `migrations/0006_member_reactivation_guard.sql` enforces the two-active-member cap on reactivation UPDATE operations.
+- `migrations/0007_profile_media_cleanup.sql` adds durable, owner-scoped cleanup jobs for replaced or removed profile avatars.
 - `tests/schema-acceptance.sql` validates D1 schema, object-key idempotency, lease claims and retry scheduling.
 - `tests/cleanup-policy.test.ts` validates lease and retry policy.
 
-Uploads persist a Durable Object write-ahead intent before the R2 write. The DO alarm checks D1 before deciding whether an R2 object is committed or must be removed. Moment deletion writes a D1 cleanup job atomically with the soft-delete, attempts R2 deletion immediately and retries failed deletes with a lease and backoff. Unlink closes the couple media gate before deleting shared D1 rows and sweeping the couple R2 prefix.
+Moment uploads persist a Durable Object write-ahead intent before the R2 write. The DO alarm checks D1 before deciding whether an R2 object is committed or must be removed. Moment deletion writes a D1 cleanup job atomically with the soft-delete, attempts R2 deletion immediately and retries failed deletes with a lease and backoff. Unlink closes the couple media gate before deleting shared D1 rows and sweeping only the couple Moments prefix. Profile avatar replacement/removal uses a separate owner-scoped D1 cleanup queue: the canonical avatar_key is changed in the same D1 batch that creates the cleanup job, a cleanup worker retains any object still referenced by the current profile, and failed R2 deletion is retried with a lease and backoff. Couple unlink never sweeps personal profile avatar keys.
 
 Architecture patterns were adapted from the MIT-licensed [D1 + R2 starter](https://github.com/j-256/d1-r2-starter-wrangler): service boundaries, separation of metadata from binary storage, compensating actions and failure-oriented tests. No source files were copied.
 
@@ -108,6 +109,6 @@ Before deployment, apply migrations in order and run `npm run typecheck`, `npm t
 
 ## Production migration boundary
 
-A read-only inspection of production D1 on 2027-01-01 returned 16 existing tables. It did not contain `media_cleanup_jobs`; `users` did not contain `auth_version`; `sessions` did not contain `auth_version`; and the couple-members reactivation trigger was absent. Counts for user accounts, couples, memberships, Moments, invitations and audit events were all zero.
+A read-only inspection of production D1 on 2027-01-01 returned 16 existing tables. It did not contain `media_cleanup_jobs` or `profile_media_cleanup_jobs`; `users` did not contain `auth_version`; `sessions` did not contain `auth_version`; and the couple-members reactivation trigger was absent. Counts for user accounts, couples, memberships, Moments, invitations and audit events were all zero.
 
-Therefore production currently has the pre-hardening schema (migrations 0001–0002); migrations 0003–0006 are source-only. Do not deploy the Worker bundle that depends on these columns/tables/triggers until migrations are applied in order under an approved release plan. Do not treat the older deployed Worker health response as proof of the latest source revision.
+Therefore production currently has the pre-hardening schema (migrations 0001–0002); migrations 0003–0007 are source-only. Do not deploy the Worker bundle that depends on these columns/tables/triggers until migrations are applied in order under an approved release plan. Do not treat the older deployed Worker health response as proof of the latest source revision.
