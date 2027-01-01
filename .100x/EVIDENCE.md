@@ -4,7 +4,33 @@ Last updated: 2027-01-01
 Active branch: `feature/cloudflare-backend`
 PR: #2 — Draft, open, unmerged.
 
-## Latest completed CI — Run #434
+## Latest current-head CI — Run #439
+
+- Run ID: `53096713349`
+- Current PR head: `82c0533e93ed1fcb429f4dbcf96a19ce87a88788`
+- Overall workflow: Cloudflare verification and iOS build/test jobs **SUCCESS**.
+- Dependency audit: **0 vulnerabilities** (zero High/Critical).
+- Worker type-check: **PASSED**.
+- Node unit tests: **16 passed**.
+- Workerd integration: **7 files, 19 tests passed**:
+  - data-integrity (5)
+  - unlink isolation (1)
+  - Moment media lifecycle/privacy (7)
+  - invitation redemption (2)
+  - auth-version (1)
+  - concurrent upload/unlink (1)
+  - cleanup retry and expired lease recovery (2)
+- Worker bundle build and Wrangler deployment dry-run: **PASSED**.
+- XcodeGen, WidgetKit metadata, iOS Simulator build: **PASSED**.
+- XCTest: **40 tests, 0 failures; TEST SUCCEEDED**.
+- This is the latest completed validation for the current PR head. P0 is complete for this snapshot.
+
+### What this does not prove
+
+The two additional media tests use Workerd fixtures and controlled failure injection. They do not prove that Cloudflare production/staging bindings, hosted interruptions, OAuth/email providers, or two physical devices behave correctly. Production migrations 0003–0006 remain unapplied and the latest Worker remains undeployed.
+
+
+## Previous complete CI baseline — Run #434
 
 - Run ID: `53095175758`
 - Validated commit: `c29b320680c7d0108e0af249a93b7a68284b127e`
@@ -16,7 +42,7 @@ PR: #2 — Draft, open, unmerged.
 
 Run #435 (ID `53095181526`) was started for the same code SHA; Cloudflare verification and iOS Simulator build passed, with XCTest still in progress at last read. #434 already provides a complete green run for the identical source SHA.
 
-## Latest source snapshot and CI
+## Earlier source snapshot and CI (superseded by current-head CI #439)
 
 ### Run #395
 - Run ID: `53094176916`
@@ -47,6 +73,9 @@ Run #435 (ID `53095181526`) was started for the same code SHA; Cloudflare verifi
 - Couple media gate blocks upload after close.
 - Orphaned upload intent alarm deletes object with no D1 record.
 - Recovery retains an R2 object when D1 confirms a committed Moment.
+- R2 deletion failure persists a retryable cleanup job and a later retry completes deletion.
+- Expired cleanup leases are reclaimed after a simulated worker interruption.
+- Concurrent upload/unlink serialization leaves no couple-scoped D1 rows or R2 objects while preserving both personal accounts.
 - Deleted Moment media is denied even while the R2 object remains.
 - Partner avatar is readable only by owner/active couple member; outsider receives 404.
 - Account auth_version denies access JWT minted before password change.
