@@ -75,3 +75,16 @@ export async function processCleanupJob(env: MediaCleanupEnvironment, jobId: str
   }
 }
 
+
+export async function processCleanupJobs(env: MediaCleanupEnvironment, limit: number): Promise<void> {
+  const now = new Date().toISOString();
+  const [coupleJobs, mediaJobs] = await Promise.all([
+    env.DB.prepare("SELECT id FROM cleanup_jobs WHERE status<>'completed' ORDER BY updated_at LIMIT ?")
+      .bind(limit).all<{ id: string }>(),
+    env.DB.prepare("SELECT id FROM media_cleanup_jobs WHERE status<>'completed' AND (next_attempt_at IS NULL OR next_attempt_at<=?) ORDER BY updated_at LIMIT ?")
+      .bind(now, limit).all<{ id: string }>()
+  ]);
+  for (const job of coupleJobs.results ?? []) await processCleanupJob(env, job.id);
+  for (const job of mediaJobs.results ?? []) await processMediaCleanupJob(env, job.id);
+}
+
