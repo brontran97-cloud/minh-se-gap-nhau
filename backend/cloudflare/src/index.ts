@@ -321,7 +321,6 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, url: URL
   if (path === "/v1/auth/register" && request.method === "POST") return register(request, env);
   if (path === "/v1/auth/login" && request.method === "POST") return login(request, env);
   if (path === "/v1/auth/apple" && request.method === "POST") return signInApple(request, env);
-  if (path === "/v1/auth/google" && request.method === "POST") return signInGoogle(request, env);
   if (path === "/v1/auth/google/start" && request.method === "GET") return startGoogleOAuth(url, env);
   if (path === "/v1/auth/google/callback" && request.method === "GET") return googleOAuthCallback(url, env);
   if (path === "/v1/auth/google/exchange" && request.method === "POST") return exchangeGoogleOAuth(request, env);
@@ -476,18 +475,24 @@ async function googleOAuthCallback(url: URL, env: Env): Promise<Response> {
   ).bind(stateNow, stateHash, stateNow).first<{ code_verifier: string; nonce: string }>();
   if (!stored) return fail("google_oauth_state_expired");
 
-  const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      code,
-      client_id: env.GOOGLE_CLIENT_ID,
-      client_secret: env.GOOGLE_CLIENT_SECRET,
-      redirect_uri: env.GOOGLE_REDIRECT_URI,
-      grant_type: "authorization_code",
-      code_verifier: stored.code_verifier
-    })
-  });
+  let tokenResponse: Response;
+  try {
+    tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code,
+        client_id: env.GOOGLE_CLIENT_ID,
+        client_secret: env.GOOGLE_CLIENT_SECRET,
+        redirect_uri: env.GOOGLE_REDIRECT_URI,
+        grant_type: "authorization_code",
+        code_verifier: stored.code_verifier
+      }),
+      signal: AbortSignal.timeout(5000)
+    });
+  } catch {
+    return fail("google_token_exchange_failed");
+  }
   if (!tokenResponse.ok) return fail("google_token_exchange_failed");
   const tokens = await tokenResponse.json() as { id_token?: string };
   if (!tokens.id_token) return fail("google_identity_token_missing");
@@ -530,17 +535,6 @@ async function exchangeGoogleOAuth(request: Request, env: Env): Promise<Response
     expires_in: ACCESS_TOKEN_SECONDS,
     user
   });
-}
-
-async function signInGoogle(request: Request, env: Env): Promise<Response> {
-  if (!env.GOOGLE_CLIENT_ID) return json({ error: "google_sign_in_not_configured" }, 503);
-  const body = await bodyJson<{ identity_token?: string }>(request);
-  if (!body.identity_token) return json({ error: "invalid_identity_token" }, 400);
-  const claims = await verifyIdentityToken(body.identity_token, "google", env.GOOGLE_CLIENT_ID);
-  const email = typeof claims.email === "string" ? claims.email : "";
-  const emailVerified = claims.email_verified === true || claims.email_verified === "true";
-  const user = await findOrCreateOAuthUser(env, "google", String(claims.sub), email, emailVerified);
-  return issueSession(env, user);
 }
 
 async function refreshSession(request: Request, env: Env): Promise<Response> {
@@ -611,9 +605,14 @@ async function requestPasswordReset(request: Request, env: Env): Promise<Respons
 async function updatePassword(request: Request, env: Env, user: AuthUser): Promise<Response> {
   const body = await bodyJson<{ password?: string }>(request);
   const password = validatePassword(body.password);
-  await env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=?")
-    .bind(await hashPassword(password), new Date().toISOString(), user.id).run();
-  return json({ password_updated: true });
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=?")
+      .bind(await hashPassword(password), now, user.id),
+    env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL")
+      .bind(now, user.id)
+  ]);
+  return json({ password_updated: true, reauthentication_required: true });
 }
 
 async function completePasswordReset(request: Request, env: Env): Promise<Response> {
@@ -966,27 +965,26 @@ async function createAccessToken(env: Env, user: AuthUser): Promise<string> {
 
 async function verifyAccessToken(env: Env, token: string): Promise<JwtClaims> {
   const parts = token.split(".");
-  if (parts.length !== 3) throw new Error("authentication_required");
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.JWT_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
-  const valid = await crypto.subtle.verify("HMAC", key, fromBase64Url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
-  if (!valid) throw new Error("authentication_required");
-  let header: { alg?: string; typ?: string };
-  let claims: JwtClaims;
+  if (parts.length !== 3 || parts.some((part) => !part)) throw new Error("authentication_required");
   try {
-    header = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[0]))) as { alg?: string; typ?: string };
-    claims = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[1]))) as JwtClaims;
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.JWT_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    const valid = await crypto.subtle.verify("HMAC", key, fromBase64Url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
+    if (!valid) throw new Error("authentication_required");
+    const header = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[0]))) as { alg?: string; typ?: string };
+    const claims = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[1]))) as JwtClaims;
+    const now = Math.floor(Date.now() / 1000);
+    if (header.alg !== "HS256" || header.typ !== "JWT"
+        || !validUUID(claims.sub) || typeof claims.email !== "string" || !claims.email
+        || claims.iss !== ISSUER || claims.aud !== "minh-se-gap-nhau-ios"
+        || !Number.isFinite(claims.iat) || claims.iat > now + 60
+        || !Number.isFinite(claims.exp) || claims.exp <= now
+        || claims.exp - claims.iat > ACCESS_TOKEN_SECONDS + 60) {
+      throw new Error("authentication_required");
+    }
+    return claims;
   } catch {
     throw new Error("authentication_required");
   }
-  const now = Math.floor(Date.now() / 1000);
-  if (header.alg !== "HS256" || header.typ !== "JWT"
-      || !validUUID(claims.sub) || typeof claims.email !== "string"
-      || claims.iss !== ISSUER || claims.aud !== "minh-se-gap-nhau-ios"
-      || !Number.isFinite(claims.iat) || claims.iat > now + 60
-      || !Number.isFinite(claims.exp) || claims.exp <= now) {
-    throw new Error("authentication_required");
-  }
-  return claims;
 }
 
 async function verifyIdentityToken(token: string, provider: "apple" | "google", audience: string): Promise<Record<string, unknown>> {
@@ -1014,10 +1012,15 @@ async function verifyIdentityToken(token: string, provider: "apple" | "google", 
       || (claims.nbf !== undefined && (!Number.isFinite(Number(claims.nbf)) || Number(claims.nbf) > now))) {
     throw new Error("invalid_identity_token");
   }
-  const jwksResponse = await fetch(jwksURL, {
-    cf: { cacheTtl: 3600, cacheEverything: true },
-    signal: AbortSignal.timeout(5000)
-  } as RequestInit);
+  let jwksResponse: Response;
+  try {
+    jwksResponse = await fetch(jwksURL, {
+      cf: { cacheTtl: 3600, cacheEverything: true },
+      signal: AbortSignal.timeout(5000)
+    } as RequestInit);
+  } catch {
+    throw new Error("identity_provider_unavailable");
+  }
   if (!jwksResponse.ok) throw new Error("identity_provider_unavailable");
   const jwks = await jwksResponse.json<{ keys: Array<JsonWebKey & { kid?: string }> }>();
   const jwk = jwks.keys.find((item) => item.kid === header.kid);
