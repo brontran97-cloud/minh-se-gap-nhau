@@ -156,7 +156,6 @@ export class CoupleRealtimeRoom extends DurableObject<Env> {
       await this.env.DB.prepare(
         "INSERT INTO moments (id,couple_id,author_user_id,storage_key,content_type,caption,place_label,location_shared,created_at) VALUES (?,?,?,?,?,?,?,?,?)"
       ).bind(momentId, coupleId, actorId, key, contentType, caption, locationShared ? placeLabel : null, locationShared ? 1 : 0, now).run();
-      await this.ctx.storage.delete(intentKey);
     } catch (error) {
       try {
         await this.env.MEDIA.delete(key);
@@ -167,6 +166,13 @@ export class CoupleRealtimeRoom extends DurableObject<Env> {
         console.error(JSON.stringify({ level: "error", event: "moment_upload_compensation_queued", momentId, error: String(cleanupError) }));
       }
       throw error;
+    }
+    // A stale intent is safe: alarm recovery checks D1 before touching the object.
+    try {
+      await this.ctx.storage.delete(intentKey);
+    } catch (error) {
+      await this.ctx.storage.setAlarm(Date.now() + 60_000);
+      console.error(JSON.stringify({ level: "warn", event: "moment_upload_intent_finalize_deferred", momentId, error: String(error) }));
     }
     this.broadcast({ type: "moment_created", coupleId, actorId, createdAt: now });
     return json({
