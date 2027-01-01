@@ -1,4 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
+import { hashPassword, needsPasswordRehash, verifyPassword } from "./password-hasher";
+import { readPrivateMedia } from "./media-access";
+import { enforceIdentityRateLimit, enforceRequestRateLimit, type RateLimitBinding } from "./rate-limit";
 import {
   enqueueMediaCleanup,
   processCleanupJob,
@@ -9,6 +12,8 @@ import {
 
 interface Env extends MediaCleanupEnvironment {
   REALTIME: DurableObjectNamespace<CoupleRealtimeRoom>;
+  AUTH_IP_LIMITER: RateLimitBinding;
+  AUTH_IDENTITY_LIMITER: RateLimitBinding;
   JWT_SECRET: string;
   APPLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_ID?: string;
@@ -284,6 +289,17 @@ export default {
       return json({ status: "ok", service: "minh-se-gap-nhau-api" }, 200, cors);
     }
 
+    if (url.pathname.startsWith("/v1/auth/")) {
+      const clientAddress = request.headers.get("CF-Connecting-IP") ?? "unknown";
+      try {
+        const allowed = await enforceRequestRateLimit(env.AUTH_IP_LIMITER, url.pathname, clientAddress);
+        if (!allowed) return json({ error: "rate_limit_exceeded" }, 429, cors);
+      } catch (error) {
+        console.error(JSON.stringify({ level: "error", event: "auth_rate_limit_unavailable", path: url.pathname, error: String(error) }));
+        return json({ error: "auth_protection_unavailable" }, 503, cors);
+      }
+    }
+
     try {
       const response = await route(request, env, ctx, url);
       cors.forEach((value, key) => response.headers.set(key, value));
@@ -347,9 +363,13 @@ async function register(request: Request, env: Env): Promise<Response> {
   const body = await bodyJson<{ email?: string; password?: string }>(request);
   const email = normalizeEmail(body.email);
   const password = validatePassword(body.password);
+  if (!(await enforceIdentityRateLimit(env.AUTH_IDENTITY_LIMITER, "register", email))) {
+    return json({ error: "rate_limit_exceeded" }, 429);
+  }
   if (!env.EMAIL || !env.EMAIL_FROM) return json({ error: "email_delivery_not_configured" }, 503);
   const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first<{ id: string }>();
-  if (existing) return json({ error: "account_already_exists" }, 409);
+  // Do not reveal whether an address already has an account.
+  if (existing) return json({ verification_required: true }, 202);
 
   const userId = crypto.randomUUID();
   const now = new Date().toISOString();
@@ -387,11 +407,19 @@ async function login(request: Request, env: Env): Promise<Response> {
   const user = await env.DB.prepare(
     "SELECT id,email,password_hash,email_verified_at,disabled_at FROM users WHERE email = ?"
   ).bind(email).first<{ id: string; email: string; password_hash: string | null; email_verified_at: string | null; disabled_at: string | null }>();
+  if (!(await enforceIdentityRateLimit(env.AUTH_IDENTITY_LIMITER, "login", email))) {
+    return json({ error: "rate_limit_exceeded" }, 429);
+  }
   if (!user || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
     return json({ error: "invalid_credentials" }, 401);
   }
   if (user.disabled_at) return json({ error: "account_disabled" }, 403);
   if (!user.email_verified_at) return json({ error: "email_not_verified" }, 403);
+  if (needsPasswordRehash(user.password_hash)) {
+    const upgradedHash = await hashPassword(password);
+    await env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=? AND password_hash=?")
+      .bind(upgradedHash, new Date().toISOString(), user.id, user.password_hash).run();
+  }
   return issueSession(env, { id: user.id, email: user.email });
 }
 
@@ -559,9 +587,12 @@ async function verifyEmail(request: Request, env: Env): Promise<Response> {
 }
 
 async function requestPasswordReset(request: Request, env: Env): Promise<Response> {
-  if (!env.EMAIL || !env.EMAIL_FROM) return json({ error: "email_delivery_not_configured" }, 503);
   const body = await bodyJson<{ email?: string }>(request);
   const email = normalizeEmail(body.email);
+  if (!(await enforceIdentityRateLimit(env.AUTH_IDENTITY_LIMITER, "password-reset", email))) {
+    return json({ error: "rate_limit_exceeded" }, 429);
+  }
+  if (!env.EMAIL || !env.EMAIL_FROM) return json({ error: "email_delivery_not_configured" }, 503);
   const user = await env.DB.prepare("SELECT id FROM users WHERE email=? AND email_verified_at IS NOT NULL AND disabled_at IS NULL")
     .bind(email).first<{ id: string }>();
   if (!user) return json({ accepted: true });
@@ -591,14 +622,15 @@ async function completePasswordReset(request: Request, env: Env): Promise<Respon
   const body = await bodyJson<{ token?: string; password?: string }>(request);
   if (!body.token) return json({ error: "reset_token_required" }, 400);
   const password = validatePassword(body.password);
-  const token = await env.DB.prepare(
-    "SELECT id,user_id FROM email_tokens WHERE token_hash=? AND purpose='reset_password' AND consumed_at IS NULL AND expires_at>?"
-  ).bind(await sha256(body.token), new Date().toISOString()).first<{ id: string; user_id: string }>();
-  if (!token) return json({ error: "reset_token_invalid_or_expired" }, 400);
   const now = new Date().toISOString();
+  const tokenHash = await sha256(body.token);
+  const token = await env.DB.prepare(
+    "UPDATE email_tokens SET consumed_at=? WHERE token_hash=? AND purpose='reset_password' AND consumed_at IS NULL AND expires_at>? RETURNING user_id"
+  ).bind(now, tokenHash, now).first<{ user_id: string }>();
+  if (!token) return json({ error: "reset_token_invalid_or_expired" }, 400);
+  const passwordHash = await hashPassword(password);
   await env.DB.batch([
-    env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=?").bind(await hashPassword(password), now, token.user_id),
-    env.DB.prepare("UPDATE email_tokens SET consumed_at=? WHERE id=? AND consumed_at IS NULL").bind(now, token.id),
+    env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=?").bind(passwordHash, now, token.user_id),
     env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(now, token.user_id)
   ]);
   return json({ password_updated: true });
@@ -722,7 +754,8 @@ async function saveReunion(request: Request, env: Env, user: AuthUser, ctx: Exec
   const timezone = String(body.timezone_id ?? "");
   const localDateTime = String(body.local_datetime ?? "");
   const operationId = validUUID(body.operation_id);
-  if (!reunionAt || Date.parse(reunionAt) <= Date.now() || !timezone || timezone.length > 80 || !localDateTime || !operationId) {
+  if (!reunionAt || Date.parse(reunionAt) <= Date.now() || !isValidIanaTimeZone(timezone)
+      || !localDateTimeMatchesInstant(localDateTime, reunionAt, timezone) || !operationId) {
     return json({ error: "invalid_reunion_request" }, 400);
   }
   const now = new Date().toISOString();
@@ -749,7 +782,7 @@ async function saveRelationship(request: Request, env: Env, user: AuthUser, ctx:
   const date = validDateOnly(body.relationship_start_date);
   const timezone = String(body.timezone_id ?? "");
   const operationId = validUUID(body.operation_id);
-  if (!date || date > new Date().toISOString().slice(0, 10) || !timezone || timezone.length > 80 || !operationId) {
+  if (!date || date > new Date().toISOString().slice(0, 10) || !isValidIanaTimeZone(timezone) || !operationId) {
     return json({ error: "invalid_relationship_date_request" }, 400);
   }
   const now = new Date().toISOString();
@@ -806,20 +839,7 @@ async function getMoments(env: Env, user: AuthUser): Promise<Response> {
 }
 
 async function readMedia(key: string, env: Env, user: AuthUser): Promise<Response> {
-  if (!key.startsWith("moments/") && !key.startsWith("profiles/" + user.id + "/")) return json({ error: "media_not_found" }, 404);
-  if (key.startsWith("moments/")) {
-    const coupleId = key.split("/")[1];
-    const membership = await env.DB.prepare("SELECT 1 FROM couple_members WHERE couple_id=? AND user_id=? AND is_active=1")
-      .bind(coupleId, user.id).first();
-    if (!membership) return json({ error: "media_not_found" }, 404);
-  }
-  const object = await env.MEDIA.get(key);
-  if (!object) return json({ error: "media_not_found" }, 404);
-  const headers = new Headers();
-  object.writeHttpMetadata(headers);
-  headers.set("Cache-Control", "private, no-store");
-  headers.set("ETag", object.httpEtag);
-  return new Response(object.body, { headers });
+  return readPrivateMedia(key, env, user.id);
 }
 
 async function deleteMoment(momentId: string, env: Env, user: AuthUser, _ctx: ExecutionContext): Promise<Response> {
@@ -971,35 +991,37 @@ async function verifyAccessToken(env: Env, token: string): Promise<JwtClaims> {
   return claims;
 }
 
-async function hashPassword(password: string): Promise<string> {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 120000, hash: "SHA-256" }, key, 256);
-  return "pbkdf2-sha256$120000$" + base64UrlBytes(salt) + "$" + base64UrlBytes(new Uint8Array(bits));
-}
-
-async function verifyPassword(password: string, encoded: string): Promise<boolean> {
-  const parts = encoded.split("$");
-  if (parts.length !== 4 || parts[0] !== "pbkdf2-sha256" || parts[1] !== "120000") return false;
-  const salt = fromBase64Url(parts[2]);
-  const expected = fromBase64Url(parts[3]);
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 120000, hash: "SHA-256" }, key, 256));
-  return constantTimeEqual(base64UrlBytes(bits), base64UrlBytes(expected));
-}
-
 async function verifyIdentityToken(token: string, provider: "apple" | "google", audience: string): Promise<Record<string, unknown>> {
   const parts = token.split(".");
   if (parts.length !== 3) throw new Error("invalid_identity_token");
-  const header = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[0]))) as { alg?: string; kid?: string };
-  const claims = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[1]))) as Record<string, unknown>;
+  let header: { alg?: string; kid?: string };
+  let claims: Record<string, unknown>;
+  try {
+    header = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[0]))) as { alg?: string; kid?: string };
+    claims = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[1]))) as Record<string, unknown>;
+  } catch {
+    throw new Error("invalid_identity_token");
+  }
   const issuer = provider === "apple" ? "https://appleid.apple.com" : "https://accounts.google.com";
   const jwksURL = provider === "apple" ? "https://appleid.apple.com/auth/keys" : "https://www.googleapis.com/oauth2/v3/certs";
   const expectedAlg = provider === "apple" ? "ES256" : "RS256";
-  if (header.alg !== expectedAlg || !header.kid || claims.iss !== issuer) throw new Error("invalid_identity_token");
+  const now = Date.now() / 1000;
   const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (!audiences.includes(audience) || Number(claims.exp) <= Date.now() / 1000) throw new Error("invalid_identity_token");
-  const jwks = await fetch(jwksURL, { cf: { cacheTtl: 3600, cacheEverything: true } } as RequestInit).then((r) => r.json<{ keys: Array<JsonWebKey & { kid?: string }> }>());
+  if (header.alg !== expectedAlg || !header.kid || claims.iss !== issuer
+      || typeof claims.sub !== "string" || !claims.sub
+      || !audiences.includes(audience)
+      || (audiences.length > 1 && claims.azp !== audience)
+      || !Number.isFinite(Number(claims.iat)) || Number(claims.iat) > now + 60
+      || !Number.isFinite(Number(claims.exp)) || Number(claims.exp) <= now
+      || (claims.nbf !== undefined && (!Number.isFinite(Number(claims.nbf)) || Number(claims.nbf) > now))) {
+    throw new Error("invalid_identity_token");
+  }
+  const jwksResponse = await fetch(jwksURL, {
+    cf: { cacheTtl: 3600, cacheEverything: true },
+    signal: AbortSignal.timeout(5000)
+  } as RequestInit);
+  if (!jwksResponse.ok) throw new Error("identity_provider_unavailable");
+  const jwks = await jwksResponse.json<{ keys: Array<JsonWebKey & { kid?: string }> }>();
   const jwk = jwks.keys.find((item) => item.kid === header.kid);
   if (!jwk) throw new Error("invalid_identity_token");
   const algorithm = provider === "apple"
@@ -1101,6 +1123,38 @@ function validatePassword(value?: string): string {
   const password = String(value ?? "");
   if (password.length < 8 || password.length > 128) throw new Error("invalid_password");
   return password;
+}
+
+function isValidIanaTimeZone(value: string): boolean {
+  if (!value || value.length > 80) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value }).format(0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function localDateTimeMatchesInstant(localDateTime: string, instant: string, timeZone: string): boolean {
+  if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$/.test(localDateTime)) return false;
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23"
+    }).formatToParts(new Date(instant));
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    const expected = values.year + "-" + values.month + "-" + values.day + "T"
+      + values.hour + ":" + values.minute + ":" + values.second;
+    return expected === localDateTime;
+  } catch {
+    return false;
+  }
 }
 
 function validDate(value?: string): string | null {
