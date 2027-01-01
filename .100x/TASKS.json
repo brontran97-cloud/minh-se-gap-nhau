@@ -1,242 +1,160 @@
 {
   "project_id": "MSGN-IOS",
-  "run_id": "MSGN-20270101-01",
+  "run_id": "MSGN-20270101-02",
+  "repository": "brontran97-cloud/minh-se-gap-nhau",
+  "branch": "feature/cloudflare-backend",
+  "pull_request": 2,
+  "updated_at": "2027-01-01",
   "tasks": [
     {
-      "task_id": "MSGN-006",
-      "title": "Verify Cloudflare authentication, invitation-link and profile-isolation source with XcodeGen, build and XCTest",
+      "task_id": "MSGN-P0-001",
+      "title": "Finish current branch CI including final iOS XCTest",
       "status": "VERIFYING",
       "depends_on": [],
-      "writes": [
-        "ios/MinsSeGapNhau/Core/Backend/",
-        "ios/MinsSeGapNhau/Features/Authentication/",
-        "ios/MinsSeGapNhau/App/",
-        "ios/MinsSeGapNhau/Features/Couple/",
-        "ios/MinsSeGapNhau/Features/Profile/",
-        "ios/MinsSeGapNhauTests/",
-        "ios/project.yml"
-      ],
+      "current_evidence": "Cloudflare verification passed in run 53094176916 on f977e37329240bfd0fbbc9a4a4e5fa6e99bb7f8e. XcodeGen, widget metadata and iOS Simulator build passed; XCTest remained in progress at last read.",
       "acceptance_criteria": [
-        "XcodeGen succeeds",
-        "Widget metadata checks pass",
-        "App and widget build for iOS Simulator",
-        "All XCTest cases pass",
-        "No new compiler errors or warnings in changed source",
-        "Native Apple and Google auth APIs compile against the Cloudflare API client",
-        "Email/password sign-in, registration and reset flows compile",
-        "Pair invite URL routes through signed-out state and resumes after authentication",
-        "Account-specific profile cache compiles and remains isolated",
-        "Pairing migration passes SQL review",
-        "Password recovery callback opens a dedicated password update screen"
+        "Cloudflare verify job succeeds on current branch head",
+        "iOS Simulator build succeeds on current branch head",
+        "All XCTest cases pass on current branch head",
+        "No High/Critical dependency audit findings",
+        "No deployment or main-branch mutation is performed"
       ],
-      "evidence_required": [
-        "Latest PR workflow run",
-        "Build log",
-        "XCTest log"
-      ]
+      "next_action": "Poll run 53094176916; inspect XCTest logs if it fails."
     },
     {
-      "task_id": "MSGN-007",
-      "title": "Implement invitation token codec and shareable pairing link repository",
-      "status": "DONE",
-      "depends_on": [
-        "MSGN-006"
-      ],
-      "writes": [
-        "ios/MinsSeGapNhau/Core/Backend/",
-        "ios/MinsSeGapNhauTests/"
-      ],
-      "acceptance_criteria": [
-        "High-entropy single-use token generation",
-        "SHA-256 hash only is sent to the RPC",
-        "Expiry and malformed token checks",
-        "Unit tests cover generation and validation",
-        "No live backend mutation",
-        "Deep-link token format validation is covered by tests"
-      ]
-    },
-    {
-      "task_id": "MSGN-008",
-      "title": "Scope profile editor cache by authenticated account and preserve remote profile repository",
-      "status": "DONE",
-      "depends_on": [
-        "MSGN-006"
-      ],
-      "writes": [
-        "ios/MinsSeGapNhau/App/AppTabView.swift",
-        "ios/MinsSeGapNhau/Services/CloudflareRepositories.swift",
-        "ios/MinsSeGapNhauTests/"
-      ],
-      "acceptance_criteria": [
-        "Local-only mode remains fully usable",
-        "Remote fetch and save are conditional on authenticated session",
-        "Upload failure preserves previous avatar",
-        "Profile state reconciles without losing local draft",
-        "Local display name and avatar files are isolated by user ID"
-      ]
-    },
-    {
-      "task_id": "MSGN-009",
-      "title": "Provision Cloudflare backend resources and apply D1 migrations",
-      "status": "VERIFYING",
-      "depends_on": [
-        "MSGN-006",
-        "MSGN-007",
-        "MSGN-008"
-      ],
-      "writes": [
-        "Cloudflare D1 database",
-        "Cloudflare R2 bucket",
-        "Cloudflare Worker",
-        "backend/cloudflare/migrations/"
-      ],
-      "blocker": "Worker deployment and D1 migrations exist; public runtime verification, Google OAuth credentials and email sender configuration remain outstanding.",
-      "acceptance_criteria": [
-        "D1 database created in APAC",
-        "R2 private media bucket created in APAC",
-        "D1 migrations 0001 and 0002 applied",
-        "Worker deployed with D1/R2/Durable Object bindings",
-        "JWT signing secret stored as a Worker secret",
-        "Five-minute cleanup Cron Trigger configured",
-        "Public health endpoint and API bindings verified"
-      ]
-    },
-    {
-      "task_id": "MSGN-010",
-      "title": "Implement two-person pairing, deep-link invitation lifecycle and unlink against Cloudflare",
+      "task_id": "MSGN-P1-001",
+      "title": "Complete security hardening and residual-risk verification",
       "status": "PARTIAL",
       "depends_on": [
-        "MSGN-007",
-        "MSGN-009"
+        "MSGN-P0-001"
       ],
-      "writes": [
-        "ios/MinsSeGapNhau/Features/Authentication/",
-        "ios/MinsSeGapNhau/Features/Couple/",
-        "backend/cloudflare/src/index.ts",
-        "backend/cloudflare/migrations/0001_initial.sql"
+      "implemented": [
+        "Cloudflare IP/route and hashed-identity auth rate limits fail closed",
+        "PBKDF2-SHA256 600000 iterations for new hashes with legacy 120000 migration",
+        "Generic registration response and dummy KDF for unknown logins",
+        "OIDC claim, nonce, PKCE and provider timeout validation",
+        "Conditional one-time email token consumption",
+        "Private media checks exact live D1 metadata and active couple membership",
+        "Account auth_version invalidates access tokens after password reset/change",
+        "Session auth_version fences stale refresh rotation after password reset/change"
       ],
       "acceptance_criteria": [
-        "Create and redeem invitation through authenticated Worker API",
-        "Single-use and expiry enforced server-side",
-        "D1 enforces at most two members and one active couple per account",
-        "Auth state restoration verified",
-        "Pending invitation is retained while invitee signs in",
-        "Explicit unlink deletes shared D1 data and enqueues R2 cleanup",
-        "UI reports complete deletion only after R2 cleanup succeeds",
-        "Hosted two-account acceptance test passes"
-      ]
+        "Current source and Worker integration tests pass",
+        "Production rate-limit bindings are read back after approved deploy",
+        "Live Apple, Google and email provider tests pass",
+        "Hosted stale-refresh and password-reset race tests pass",
+        "Independent security review or penetration test completed"
+      ],
+      "next_action": "Update security review for migration 0005 and validate current CI, then schedule hosted security tests."
     },
     {
-      "task_id": "MSGN-011",
-      "title": "Synchronize profiles, relationship state and camera-first Moments through Cloudflare",
-      "status": "VERIFYING",
+      "task_id": "MSGN-P2-001",
+      "title": "Prove data integrity, membership and retry invariants",
+      "status": "PARTIAL",
       "depends_on": [
-        "MSGN-008",
-        "MSGN-009",
-        "MSGN-010"
+        "MSGN-P0-001",
+        "MSGN-P1-001"
       ],
-      "writes": [
-        "ios/MinsSeGapNhau/Services/CloudflareRepositories.swift",
-        "ios/MinsSeGapNhau/Features/Moments/",
-        "ios/MinsSeGapNhau/Features/Relationship/",
-        "backend/cloudflare/src/index.ts"
-      ],
-      "acceptance_criteria": [
-        "Private profile avatar and Moments media use R2",
-        "D1 stores metadata and shared dates",
-        "Durable Object events reach both couple members",
-        "Retries are idempotent",
-        "Camera-first experience is unchanged",
-        "Two physical devices confirm media and realtime sync"
-      ]
-    },
-    {
-      "task_id": "MSGN-012",
-      "title": "Physical-device and two-user acceptance testing",
-      "status": "BACKLOG",
-      "depends_on": [
-        "MSGN-006",
-        "MSGN-011"
-      ],
-      "writes": [],
-      "acceptance_criteria": [
-        "Camera, flash, picker and safe areas verified on iPhone",
-        "Two-device authentication, pairing, profile and moment delivery verified"
-      ]
-    },
-    {
-      "task_id": "MSGN-013",
-      "title": "Implement atomic unlink and retryable private Moments R2 cleanup",
-      "status": "VERIFYING",
-      "depends_on": [
-        "MSGN-010"
-      ],
-      "writes": [
-        "backend/cloudflare/migrations/0001_initial.sql",
-        "backend/cloudflare/src/index.ts",
-        "ios/MinsSeGapNhau/Services/CloudflareRepositories.swift",
-        "ios/MinsSeGapNhau/Features/Couple/PairingView.swift",
-        "docs/UNLINK_CLEANUP.md"
+      "implemented": [
+        "D1 unique index: one active couple per account",
+        "D1 triggers: maximum two active couple members on insert and reactivation",
+        "Reunion and relationship history idempotency tests",
+        "Durable media cleanup jobs with key idempotency, leases and exponential backoff",
+        "Workerd tests for media privacy, upload intent recovery and deleted Moment denial",
+        "Workerd auth-version/password-reset/stale-refresh integration test"
       ],
       "acceptance_criteria": [
-        "Unlink batch enqueues cleanup before deleting shared rows",
-        "All shared Moments, reunion, relationship and invitation data is deleted",
-        "Only couple-scoped R2 objects are deleted; personal avatars remain",
-        "Only requesting account can retry its cleanup jobs",
-        "R2 cleanup is idempotent and retries after partial deletion",
-        "Cron resumes pending cleanup jobs after app termination",
-        "UI reports complete deletion only after R2 confirms success",
-        "Hosted concurrent upload/unlink test passes"
-      ]
+        "All D1 migration tests pass on current branch head",
+        "Invite redemption replay/concurrency test passes",
+        "Timezone validation edge cases pass",
+        "R2 delete failure and retry is verified with failure injection",
+        "Upload/unlink race and process interruption recover without orphaned media",
+        "Unlink preserves personal account/avatar data while deleting all shared data"
+      ],
+      "next_action": "Add invitation replay/concurrency and timezone tests; run hosted failure injection in a disposable environment."
     },
     {
-      "task_id": "MSGN-014",
-      "title": "Verify Cloudflare authentication, pairing, media and unlink cleanup with two real accounts",
+      "task_id": "MSGN-P3-001",
+      "title": "Run two-account and two-physical-iPhone acceptance",
       "status": "BLOCKED",
       "depends_on": [
-        "MSGN-013",
-        "MSGN-009"
+        "MSGN-P0-001",
+        "MSGN-P1-001",
+        "MSGN-P2-001"
       ],
-      "writes": [
-        "Cloudflare Worker",
-        "Cloudflare D1",
-        "Cloudflare R2",
-        "Two iOS devices"
+      "blockers": [
+        "Requires two physical iPhones and two separate test accounts",
+        "Live Apple capability/provider validation remains",
+        "Google OAuth owner credentials remain",
+        "Verified transactional email sender remains"
       ],
-      "blocker": "Requires Google OAuth credentials, verified email delivery and successful current iOS build before two-account/device acceptance.",
       "acceptance_criteria": [
-        "Verify Apple Sign In with live identity token",
-        "Verify Google OAuth Authorization Code + PKCE",
-        "Verify email verification and password recovery",
-        "Verify two-account pairing and one-couple constraints",
-        "Verify realtime and private Moments media on two devices",
-        "Inject R2 failure and prove retry completes",
-        "Verify unlink preserves personal profiles and deletes shared data"
-      ]
+        "Independent sign-up/login/logout on both devices",
+        "Invitation create/redeem exactly once and couple membership remains exactly two",
+        "Profile and avatar isolation",
+        "Realtime reunion, relationship history and Moment sync",
+        "Reconnect restores canonical server state",
+        "Password change/reset invalidates stale access and refresh sessions",
+        "Unlink clears shared state on both devices and preserves personal profiles"
+      ],
+      "next_action": "Prepare test matrix and execute when devices and provider configuration are available."
     },
     {
-      "task_id": "MSGN-015",
-      "title": "Validate Cloudflare Worker bundle and D1 migrations in CI",
-      "status": "VERIFYING",
+      "task_id": "MSGN-P4-001",
+      "title": "Apply production D1 migrations and deploy the reviewed Worker",
+      "status": "BLOCKED",
       "depends_on": [
-        "MSGN-013"
+        "MSGN-P0-001",
+        "MSGN-P1-001",
+        "MSGN-P2-001",
+        "MSGN-P3-001"
       ],
-      "writes": [
-        ".github/workflows/ios-build.yml",
-        "backend/cloudflare/migrations/",
-        "backend/cloudflare/src/index.ts"
+      "blockers": [
+        "Requires explicit owner release approval",
+        "Requires backup/rollback plan and migration preflight",
+        "Migrations 0003-0006 are not applied to remote D1",
+        "Current Worker production version is older than current source"
       ],
       "acceptance_criteria": [
-        "TypeScript type-checks Worker source",
-        "Worker bundle compiles and is uploaded as a CI artifact",
-        "All D1 migrations apply in order to a clean SQLite database",
-        "CI does not link to or mutate any unrelated Cloudflare resource"
+        "Current PR head and CI evidence reviewed",
+        "Remote D1 backup/rollback plan recorded",
+        "Migrations 0003-0006 applied in order and read back",
+        "Worker deployed from the approved branch commit",
+        "Read-back confirms Worker version, D1/R2/DO/rate-limit bindings and Cron",
+        "Live health, auth, private media, unlink and retry smoke tests pass"
       ],
-      "evidence_required": [
-        "Latest Cloudflare verification job",
-        "Worker type-check and build logs",
-        "SQLite migration validation log"
-      ]
+      "next_action": "Prepare runbook only; do not mutate production until approval."
+    },
+    {
+      "task_id": "MSGN-P5-001",
+      "title": "Finish remaining product and release workflows",
+      "status": "BACKLOG",
+      "depends_on": [
+        "MSGN-P4-001"
+      ],
+      "outstanding": [
+        "Push notifications and reminder delivery",
+        "Universal Links and associated domains",
+        "TestFlight signing and App Store submission preparation",
+        "Physical-device camera, accessibility, offline and reconnect QA",
+        "Operational alerting and cost monitoring"
+      ],
+      "next_action": "After stable deployed backend and P3 acceptance, implement each item against explicit product acceptance criteria."
+    },
+    {
+      "task_id": "MSGN-100X-001",
+      "title": "Maintain durable project checkpoint and evidence ledger",
+      "status": "IN_PROGRESS",
+      "depends_on": [],
+      "acceptance_criteria": [
+        ".100x/STATE.md reflects current verified repo/CI/resource state",
+        ".100x/TASKS.json is authoritative and has clear dependencies/blockers",
+        ".100x/RESOURCE_LEDGER.json contains resource identifiers and remote-vs-source status without secrets",
+        ".100x/DECISIONS.md records durable architectural and release decisions",
+        ".100x/EVIDENCE.md records exact CI runs, test outcomes and unverified areas",
+        "PR #2 description matches current state and remains Draft"
+      ],
+      "next_action": "Create/read back all checkpoint files and reconcile PR #2 description."
     }
   ]
 }
