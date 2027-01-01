@@ -65,6 +65,7 @@ All couple-scoped routes derive membership from the authenticated user. The clie
 
 - New passwords are stored using PBKDF2-HMAC-SHA256 with 600,000 iterations, a random 16-byte salt and a 32-byte derived key. Existing 120,000-iteration hashes remain verifiable and are upgraded on successful login.
 - Password reset/change increments the account auth_version and revokes refresh sessions. Each authenticated request compares the JWT version with D1, invalidating previously issued access tokens immediately.
+- Each refresh-session row stores the auth_version at issuance. Refresh rotation atomically requires the session version to match the current account version and inserts the replacement session only while that version remains current.
 - Registration uses a generic accepted response to avoid disclosing existing email addresses. Unknown-account login performs a fixed-cost dummy KDF.
 - Auth requests use Cloudflare Rate Limiting bindings: 30 requests/minute per route/IP and 5 requests/minute per hashed identity for registration, login and password-reset requests. Counters are approximate and location-scoped; they are an abuse-control layer, not a strict global quota.
 - Private Moment media requires a current, non-deleted D1 Moment record and active couple membership. Profile media requires the current avatar key and the owner or active partner membership.
@@ -79,7 +80,7 @@ See docs/SECURITY_REVIEW.md for the findings, evidence, residual risks and remai
 - Apple Sign In source is implemented; App ID capability and a live identity-token test remain release gates.
 - Google OAuth Authorization Code + PKCE source is implemented; owner-supplied Google OAuth credentials and a live callback test remain release gates.
 - Worker URL is `https://minh-se-gap-nhau-api.brontran97.workers.dev`. The workers.dev subdomain has been enabled; HTTP health and authenticated runtime flows still require independent verification.
-- D1 schema and Worker API have passed the latest CI type-check/build and SQLite migration validation. This does not replace deployed integration tests.
+- Latest Cloudflare CI run #395 passed Worker type-check, unit tests, Workerd D1/R2/DO tests, bundle build and Wrangler dry-run. This verifies the feature-branch source and simulated D1 migrations, not the remote production schema or hosted integration flows.
 - Two-account/two-device synchronization, R2 media privacy and unlink/retry acceptance tests are not yet complete.
 
 
@@ -91,7 +92,10 @@ The current implementation follows a couple-scoped media lifecycle:
 - `CoupleRealtimeRoom` serializes Moment create/delete, upload-intent recovery and unlink-close operations for one couple.
 - `src/media-cleanup.ts` owns the D1 cleanup outbox, R2 deletion, lease claims and retry orchestration.
 - `src/cleanup-policy.ts` owns deterministic lease duration and bounded exponential retry backoff.
-- `migrations/0003_durable_media_cleanup.sql` adds per-object cleanup jobs and reclaimable leases; `migrations/0004_auth_version.sql` adds access-token version revocation.
+- `migrations/0003_durable_media_cleanup.sql` adds per-object cleanup jobs and reclaimable leases.
+- `migrations/0004_auth_version.sql` adds account access-token version invalidation.
+- `migrations/0005_session_auth_version.sql` binds refresh sessions to the account auth version, fencing password-reset/refresh races.
+- `migrations/0006_member_reactivation_guard.sql` enforces the two-active-member cap on reactivation UPDATE operations.
 - `tests/schema-acceptance.sql` validates D1 schema, object-key idempotency, lease claims and retry scheduling.
 - `tests/cleanup-policy.test.ts` validates lease and retry policy.
 
@@ -100,3 +104,10 @@ Uploads persist a Durable Object write-ahead intent before the R2 write. The DO 
 Architecture patterns were adapted from the MIT-licensed [D1 + R2 starter](https://github.com/j-256/d1-r2-starter-wrangler): service boundaries, separation of metadata from binary storage, compensating actions and failure-oriented tests. No source files were copied.
 
 Before deployment, apply migrations in order and run `npm run typecheck`, `npm test` and the SQLite migration acceptance step in CI. The currently deployed Worker has not yet received this latest source revision.
+
+
+## Production migration boundary
+
+A read-only inspection of production D1 on 2027-01-01 returned 16 existing tables. It did not contain `media_cleanup_jobs`; `users` did not contain `auth_version`; `sessions` did not contain `auth_version`; and the couple-members reactivation trigger was absent. Counts for user accounts, couples, memberships, Moments, invitations and audit events were all zero.
+
+Therefore production currently has the pre-hardening schema (migrations 0001–0002); migrations 0003–0006 are source-only. Do not deploy the Worker bundle that depends on these columns/tables/triggers until migrations are applied in order under an approved release plan. Do not treat the older deployed Worker health response as proof of the latest source revision.
