@@ -130,6 +130,36 @@ describe("Durable profile avatar cleanup", () => {
     expect(job?.status).toBe("completed");
   });
 
+  it("does not report completion while an earlier avatar deletion is waiting for retry", async () => {
+    const user = await seedUser();
+    const avatarKey = "profiles/" + user.id + "/pending-delete.jpg";
+    await env.MEDIA.put(avatarKey, jpeg);
+    const jobId = await enqueueProfileMediaCleanup(env, avatarKey, user.id);
+    await env.DB.prepare(
+      "UPDATE profile_media_cleanup_jobs SET next_attempt_at=? WHERE id=?"
+    ).bind(new Date(Date.now() + 60_000).toISOString(), jobId).run();
+
+    const first = await SELF.fetch("https://worker.test/v1/me/avatar", {
+      method: "DELETE",
+      headers: { Authorization: "Bearer " + user.token }
+    });
+    expect(first.status).toBe(202);
+    expect(await first.json()).toMatchObject({ deleted: true, cleanup_complete: false });
+    expect(await env.MEDIA.head(avatarKey)).not.toBeNull();
+
+    await env.DB.prepare(
+      "UPDATE profile_media_cleanup_jobs SET next_attempt_at=? WHERE id=?"
+    ).bind(new Date(Date.now() - 1000).toISOString(), jobId).run();
+
+    const retry = await SELF.fetch("https://worker.test/v1/me/avatar", {
+      method: "DELETE",
+      headers: { Authorization: "Bearer " + user.token }
+    });
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ deleted: true, cleanup_complete: true });
+    expect(await env.MEDIA.head(avatarKey)).toBeNull();
+  });
+
   it("persists R2 delete failure and completes it on a later retry", async () => {
     const user = await seedUser();
     const avatarKey = "profiles/" + user.id + "/retry.jpg";
