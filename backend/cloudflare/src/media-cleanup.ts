@@ -43,6 +43,72 @@ export async function processMediaCleanupJob(env: MediaCleanupEnvironment, jobId
   }
 }
 
+export async function enqueueProfileMediaCleanup(env: MediaCleanupEnvironment, objectKey: string, ownerUserId: string): Promise<string> {
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO profile_media_cleanup_jobs (id,owner_user_id,object_key,status,created_at,updated_at) VALUES (?,?,?,'pending',?,?) ON CONFLICT(object_key) DO UPDATE SET owner_user_id=excluded.owner_user_id,status='pending',attempts=0,created_at=excluded.created_at,updated_at=excluded.updated_at,next_attempt_at=NULL,lease_until=NULL,completed_at=NULL,last_error=NULL WHERE profile_media_cleanup_jobs.status='completed' AND profile_media_cleanup_jobs.last_error='object_still_referenced'"
+  ).bind(id, ownerUserId, objectKey, now, now).run();
+  const existing = await env.DB.prepare("SELECT id FROM profile_media_cleanup_jobs WHERE object_key=?")
+    .bind(objectKey).first<{ id: string }>();
+  if (!existing) throw new Error("profile_media_cleanup_job_persist_failed");
+  return existing.id;
+}
+
+export async function processProfileMediaCleanupJob(env: MediaCleanupEnvironment, jobId: string): Promise<boolean> {
+  const now = new Date().toISOString();
+  const leaseUntil = cleanupLeaseUntil();
+  const job = await env.DB.prepare(
+    "UPDATE profile_media_cleanup_jobs SET status='processing',attempts=attempts+1,updated_at=?,lease_until=? WHERE id=? AND (status='pending' OR (status='processing' AND lease_until<?)) AND (next_attempt_at IS NULL OR next_attempt_at<=?) RETURNING owner_user_id,object_key,attempts"
+  ).bind(now, leaseUntil, jobId, now, now).first<{ owner_user_id: string; object_key: string; attempts: number }>();
+  if (!job) {
+    const existing = await env.DB.prepare("SELECT status FROM profile_media_cleanup_jobs WHERE id=?").bind(jobId).first<{ status: string }>();
+    return existing?.status === "completed";
+  }
+
+  const activeAvatar = await env.DB.prepare(
+    "SELECT 1 AS present FROM profiles WHERE user_id=? AND avatar_key=?"
+  ).bind(job.owner_user_id, job.object_key).first<{ present: number }>();
+  if (activeAvatar) {
+    const completedAt = new Date().toISOString();
+    await env.DB.prepare(
+      "UPDATE profile_media_cleanup_jobs SET status='completed',completed_at=?,updated_at=?,lease_until=NULL,last_error='object_still_referenced' WHERE id=?"
+    ).bind(completedAt, completedAt, jobId).run();
+    return true;
+  }
+
+  try {
+    await env.MEDIA.delete(job.object_key);
+    const completedAt = new Date().toISOString();
+    await env.DB.prepare(
+      "UPDATE profile_media_cleanup_jobs SET status='completed',completed_at=?,updated_at=?,lease_until=NULL,last_error=NULL WHERE id=?"
+    ).bind(completedAt, completedAt, jobId).run();
+    return true;
+  } catch (error) {
+    const retryAt = cleanupRetryAt(job.attempts);
+    await env.DB.prepare(
+      "UPDATE profile_media_cleanup_jobs SET status='pending',updated_at=?,lease_until=NULL,next_attempt_at=?,last_error=? WHERE id=?"
+    ).bind(new Date().toISOString(), retryAt, String(error).slice(0, 500), jobId).run();
+    return false;
+  }
+}
+
+export async function processProfileMediaCleanupJobs(env: MediaCleanupEnvironment, limit: number, ownerUserId?: string): Promise<boolean> {
+  const now = new Date().toISOString();
+  const jobs = ownerUserId
+    ? await env.DB.prepare(
+      "SELECT id FROM profile_media_cleanup_jobs WHERE owner_user_id=? AND status<>'completed' AND (next_attempt_at IS NULL OR next_attempt_at<=?) ORDER BY updated_at LIMIT ?"
+    ).bind(ownerUserId, now, limit).all<{ id: string }>()
+    : await env.DB.prepare(
+      "SELECT id FROM profile_media_cleanup_jobs WHERE status<>'completed' AND (next_attempt_at IS NULL OR next_attempt_at<=?) ORDER BY updated_at LIMIT ?"
+    ).bind(now, limit).all<{ id: string }>();
+  let complete = true;
+  for (const job of jobs.results ?? []) {
+    complete = (await processProfileMediaCleanupJob(env, job.id)) && complete;
+  }
+  return complete;
+}
+
 export async function processCleanupJob(env: MediaCleanupEnvironment, jobId: string): Promise<boolean> {
   const now = new Date().toISOString();
   const leaseUntil = cleanupLeaseUntil();
@@ -75,7 +141,6 @@ export async function processCleanupJob(env: MediaCleanupEnvironment, jobId: str
   }
 }
 
-
 export async function processCleanupJobs(env: MediaCleanupEnvironment, limit: number): Promise<void> {
   const now = new Date().toISOString();
   const [coupleJobs, mediaJobs] = await Promise.all([
@@ -86,5 +151,5 @@ export async function processCleanupJobs(env: MediaCleanupEnvironment, limit: nu
   ]);
   for (const job of coupleJobs.results ?? []) await processCleanupJob(env, job.id);
   for (const job of mediaJobs.results ?? []) await processMediaCleanupJob(env, job.id);
+  await processProfileMediaCleanupJobs(env, limit);
 }
-
