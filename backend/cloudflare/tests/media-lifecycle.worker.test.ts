@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { readPrivateMedia } from "../src/media-access.ts";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
@@ -44,6 +45,49 @@ function createHeaders(coupleId: string, userId: string): Headers {
     "X-Location-Shared": "false"
   });
 }
+
+describe("Private media authorization", () => {
+  it("requires an active, non-deleted D1 Moment row before serving its R2 object", async () => {
+    const { coupleId, userId } = await seedCouple();
+    const momentId = nextUUID();
+    const key = "moments/" + coupleId + "/" + momentId + ".jpg";
+    const now = new Date().toISOString();
+    await env.MEDIA.put(key, jpeg, { httpMetadata: { contentType: "image/jpeg" } });
+    await env.DB.prepare(
+      "INSERT INTO moments (id,couple_id,author_user_id,storage_key,content_type,created_at) VALUES (?,?,?,?,?,?)"
+    ).bind(momentId, coupleId, userId, key, "image/jpeg", now).run();
+
+    const visible = await readPrivateMedia(key, env, userId);
+    expect(visible.status).toBe(200);
+
+    await env.DB.prepare("UPDATE moments SET deleted_at=? WHERE id=?").bind(now, momentId).run();
+    const deleted = await readPrivateMedia(key, env, userId);
+    expect(deleted.status).toBe(404);
+    expect(await env.MEDIA.head(key)).not.toBeNull();
+  });
+
+  it("allows only the active couple to read the current profile avatar", async () => {
+    const { coupleId, userId } = await seedCouple();
+    const partnerId = nextUUID();
+    const outsiderId = nextUUID();
+    const avatarKey = "profiles/" + partnerId + "/" + nextUUID() + ".jpg";
+    const now = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users (id,email,created_at,updated_at) VALUES (?,?,?,?)")
+        .bind(partnerId, partnerId + "@test.invalid", now, now),
+      env.DB.prepare("INSERT INTO profiles (user_id,display_name,avatar_key,updated_at) VALUES (?,?,?,?)")
+        .bind(partnerId, "Partner", avatarKey, now),
+      env.DB.prepare("INSERT INTO couple_members (couple_id,user_id,joined_at,is_active) VALUES (?,?,?,1)")
+        .bind(coupleId, partnerId, now),
+      env.DB.prepare("INSERT INTO users (id,email,created_at,updated_at) VALUES (?,?,?,?)")
+        .bind(outsiderId, outsiderId + "@test.invalid", now, now)
+    ]);
+    await env.MEDIA.put(avatarKey, jpeg, { httpMetadata: { contentType: "image/jpeg" } });
+
+    expect((await readPrivateMedia(avatarKey, env, userId)).status).toBe(200);
+    expect((await readPrivateMedia(avatarKey, env, outsiderId)).status).toBe(404);
+  });
+});
 
 describe("Couple-scoped media lifecycle", () => {
   it("applies the durable cleanup schema and enforces idempotent object keys", async () => {
