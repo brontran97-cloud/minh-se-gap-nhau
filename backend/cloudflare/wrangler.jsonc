@@ -46,6 +46,11 @@
       "simple": { "limit": 5, "period": 60 }
     }
   ],
+  "send_email": [
+    {
+      "name": "EMAIL"
+    }
+  ],
   "r2_buckets": [
     {
       "binding": "MEDIA",
