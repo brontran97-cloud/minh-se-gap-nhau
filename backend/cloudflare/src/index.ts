@@ -888,7 +888,7 @@ async function processMediaCleanupJob(env: Env, jobId: string): Promise<boolean>
 
 async function processCleanupJob(env: Env, jobId: string): Promise<boolean> {
   const now = new Date().toISOString();
-  const leaseUntil = new Date(Date.now() + 2 * 60 * 1000).toISOString();
+  const leaseUntil = cleanupLeaseUntil();
   const job = await env.DB.prepare(
     "UPDATE cleanup_jobs SET status='processing',attempts=attempts+1,updated_at=?,lease_until=? WHERE id=? AND (status='pending' OR (status='processing' AND lease_until<?)) RETURNING id,couple_id"
   ).bind(now, leaseUntil, jobId, now).first<{ id: string; couple_id: string }>();
