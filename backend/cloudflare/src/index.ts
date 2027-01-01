@@ -690,7 +690,7 @@ async function uploadProfileAvatar(request: Request, env: Env, user: AuthUser): 
   try {
     results = await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO profile_media_cleanup_jobs (id,owner_user_id,object_key,status,created_at,updated_at) SELECT ?,user_id,avatar_key,'pending',?,? FROM profiles WHERE user_id=? AND avatar_key IS ? AND avatar_key IS NOT NULL ON CONFLICT(object_key) DO NOTHING"
+        "INSERT INTO profile_media_cleanup_jobs (id,owner_user_id,object_key,status,created_at,updated_at) SELECT ?,user_id,avatar_key,'pending',?,? FROM profiles WHERE user_id=? AND avatar_key IS ? AND avatar_key IS NOT NULL ON CONFLICT(object_key) DO UPDATE SET owner_user_id=excluded.owner_user_id,status='pending',attempts=0,created_at=excluded.created_at,updated_at=excluded.updated_at,next_attempt_at=NULL,lease_until=NULL,completed_at=NULL,last_error=NULL WHERE profile_media_cleanup_jobs.status='completed' AND profile_media_cleanup_jobs.last_error='object_still_referenced'"
       ).bind(crypto.randomUUID(), now, now, user.id, previousKey),
       env.DB.prepare("UPDATE profiles SET avatar_key=?,updated_at=? WHERE user_id=? AND avatar_key IS ?")
         .bind(key, now, user.id, previousKey)
@@ -736,7 +736,7 @@ async function deleteProfileAvatar(env: Env, user: AuthUser): Promise<Response> 
   const now = new Date().toISOString();
   const results = await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO profile_media_cleanup_jobs (id,owner_user_id,object_key,status,created_at,updated_at) SELECT ?,user_id,avatar_key,'pending',?,? FROM profiles WHERE user_id=? AND avatar_key=? ON CONFLICT(object_key) DO NOTHING"
+      "INSERT INTO profile_media_cleanup_jobs (id,owner_user_id,object_key,status,created_at,updated_at) SELECT ?,user_id,avatar_key,'pending',?,? FROM profiles WHERE user_id=? AND avatar_key=? ON CONFLICT(object_key) DO UPDATE SET owner_user_id=excluded.owner_user_id,status='pending',attempts=0,created_at=excluded.created_at,updated_at=excluded.updated_at,next_attempt_at=NULL,lease_until=NULL,completed_at=NULL,last_error=NULL WHERE profile_media_cleanup_jobs.status='completed' AND profile_media_cleanup_jobs.last_error='object_still_referenced'"
     ).bind(crypto.randomUUID(), now, now, user.id, objectKey),
     env.DB.prepare("UPDATE profiles SET avatar_key=NULL,updated_at=? WHERE user_id=? AND avatar_key=?")
       .bind(now, user.id, objectKey)
