@@ -1,7 +1,7 @@
 export const CLEANUP_LEASE_DURATION_MS = 2 * 60 * 1000;
 export const CLEANUP_RETRY_BASE_MS = 1000;
 export const CLEANUP_RETRY_MAX_MS = 60 * 60 * 1000;
-export const CLEANUP_RETRY_MAX_EXPONENT = 10;
+export const CLEANUP_RETRY_MAX_EXPONENT = 16;
 
 export function cleanupLeaseUntil(now = Date.now()): string {
   return new Date(now + CLEANUP_LEASE_DURATION_MS).toISOString();
