@@ -4,7 +4,7 @@ on:
   push:
     branches: [feature/cloudflare-backend]
   pull_request:
-    branches: [main]
+    branches: [main, feature/relationship-moments]
   workflow_dispatch:
 
 concurrency:
@@ -132,7 +132,7 @@ jobs:
           echo "Selected iPhone Simulator: $SIMULATOR_ID"
           echo "id=$SIMULATOR_ID" >> "$GITHUB_OUTPUT"
 
-      - name: Run relationship date unit tests
+      - name: Run all iOS unit tests
         run: |
           xcodebuild \
             -project ios/MinsSeGapNhau.xcodeproj \
