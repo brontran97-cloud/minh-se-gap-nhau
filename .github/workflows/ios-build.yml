@@ -32,6 +32,9 @@ jobs:
       - name: Test Cloudflare cleanup policy
         run: npm run --prefix backend/cloudflare test
 
+      - name: Test Cloudflare D1/R2/Durable Object lifecycle
+        run: npm run --prefix backend/cloudflare test:worker
+
       - name: Build Cloudflare Worker bundle
         run: npm run --prefix backend/cloudflare build
 
