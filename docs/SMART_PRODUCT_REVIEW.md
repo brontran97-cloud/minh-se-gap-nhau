@@ -1,6 +1,6 @@
 # SMART Product and Engineering Review
 
-Review date: 2027-01-01 (Cloudflare media lifecycle hardening)
+Review date: 2027-01-01 (Cloudflare security and data integrity hardening)
 Product: Mình Sẽ Gặp Nhau
 Review scope: native iOS app, Cloudflare backend, data lifecycle, privacy, synchronization and MVP release readiness.
 
@@ -23,14 +23,14 @@ The main delivery risk is proving authentication, pairing, realtime, private med
 | Reunion countdown | Shared date API and local widget snapshot | No two-device runtime test | PARTIAL |
 | Relationship milestones | Date-only shared value and calendar calculation | Unit tests exist; no two-device test | PARTIAL |
 | Camera-first Moments | AVFoundation capture, review, private upload/feed | No live R2 test | PARTIAL |
-| Moments deletion | Owner-scoped API, D1 cleanup outbox, leases and backoff | CI schema/policy tests pending | PARTIAL – runtime failure injection required |
+| Moments deletion | Owner-scoped API, D1 cleanup outbox, leases/backoff and media metadata authorization | Workerd D1/R2 tests passed in #350/#375 | PARTIAL – hosted failure injection required |
 | Shared history | D1 history triggers and read API | No hosted verification | PARTIAL |
 | Realtime | Couple-specific Durable Object room | No reconnect/two-device test | PARTIAL |
-| Unlink and shared-data cleanup | Couple gate, serialized media operations, upload-intent recovery, R2 prefix job | Source/CI checks pending | PARTIAL – concurrency acceptance required |
+| Unlink and shared-data cleanup | Couple gate, serialized media operations, upload-intent recovery, R2 prefix job | Workerd lifecycle tests passed; hosted race/failure injection not run | PARTIAL – concurrency acceptance required |
 | Widgets | WidgetKit target and App Group snapshot | Build passes; physical device not tested | PARTIAL |
 | Notifications | Preferences/product requirements exist | Not implemented end-to-end | NOT IMPLEMENTED |
 | Accessibility and camera permissions | SwiftUI semantic styles and permission handling exist | No physical-device audit | NOT ASSESSED |
-| CI | Worker typecheck/build, SQLite migrations, iOS build and XCTest | Run #226 passed | VERIFIED AT SOURCE/CI LEVEL |
+| CI | Worker typecheck/build, D1/R2/DO tests, Wrangler dry-run, dependency gate, iOS build/XCTest | #350 completed successfully; #376 for latest auth-version/data-integrity snapshot pending | VERIFIED FOR #350; CURRENT SNAPSHOT PENDING |
 
 ## Confirmed findings
 
@@ -67,16 +67,35 @@ The main delivery risk is proving authentication, pairing, realtime, private med
 - Fix in current source: CoupleRealtimeRoom serializes Moment create/delete, alarm recovery and unlink close operations. Unlink closes the couple media gate before the D1 transaction. Uploads write a durable DO upload intent before R2; alarm recovery checks D1 before deleting or clearing the intent. If unlink's D1 transaction fails, the gate reopens only after active membership is confirmed.
 - Remaining verification: run concurrent upload/unlink and process-crash failure-injection tests against a disposable Cloudflare environment.
 
-### F-06 — Authentication abuse controls are not explicit
-- Severity: Medium
-- Evidence: public registration, login, password-reset and OAuth-start routes have no application-level rate-limit policy in the reviewed Worker source.
-- Impact: brute-force, enumeration and email-abuse exposure.
-- Recommended fix: configure Cloudflare rate limiting for auth routes; use generic account-existence responses and monitor abuse. Confirm plan/limits before enabling public onboarding.
+### F-06 — Authentication abuse controls
+- Severity: Medium before remediation; partially remediated
+- Evidence: the earlier Worker exposed registration, login, password-reset and OAuth-start routes without application-level throttling.
+- Fix in current source: per-route/IP rate limits (30/minute) and hashed-identity limits (5/minute for registration, login and password reset); fail closed if the binding errors; generic registration response and fixed-cost dummy KDF reduce enumeration.
+- Remaining risk: Cloudflare counters are approximate and location-scoped, not a strict global quota. Current bindings are not deployed or live-read-back verified.
+- Required verification: deployed smoke test for 429 behavior, binding read-back, WAF/bot controls and alerting before broad public onboarding.
 
 ### F-07 — Public Worker URL availability
 - Severity: Resolved
 - Evidence: Cloudflare API read-back confirmed workers.dev enabled. Live `GET /health` returned HTTP 200; unauthenticated `GET /v1/me` returned HTTP 401 `authentication_required`.
 - Scope: these checks prove the deployed version's routing and auth gate only. They do not prove the latest un-deployed source changes.
+
+### F-08 — Private media authorization did not check current Moment metadata
+- Severity: High before remediation; source fix implemented
+- Evidence: the earlier media handler checked active couple membership but did not require the requested object key to belong to a current non-deleted Moment row.
+- Fix: media reads now join active D1 Moment metadata and require the exact storage key; avatar reads require the current D1 avatar key and owner/active-partner membership.
+- Verification: workerd tests cover deleted Moment denial and outsider avatar denial. Hosted runtime verification remains.
+
+### F-09 — Password storage work factor and session invalidation
+- Severity: High before remediation; source fix implemented, current CI pending
+- Evidence: password hashes used PBKDF2-SHA256 with 120,000 iterations; password change/reset revoked refresh sessions but did not invalidate outstanding access JWTs immediately.
+- Fix: new hashes use PBKDF2-SHA256 600,000 iterations with a 16-byte random salt and 32-byte derived key; legacy hashes remain compatible and migrate on successful login. D1 auth_version now invalidates old access tokens after password change/reset.
+- Verification: unit tests cover hash migration and token-version logic; a Worker integration test covers old-token rejection and new-token acceptance. Latest CI #376 is pending.
+
+### F-10 — Unused direct Google ID-token login lacked nonce binding
+- Severity: Medium before remediation; source fix implemented
+- Evidence: an unused direct ID-token login route validated claims without requiring a nonce.
+- Fix: remove the route; native Google sign-in uses Authorization Code + PKCE, one-time state, nonce and exchange code. Token/JWKS calls have bounded timeouts.
+- Verification: current Worker build and integration CI pending.
 
 ## SMART delivery goals
 
@@ -124,11 +143,11 @@ The main delivery risk is proving authentication, pairing, realtime, private med
 
 ## Prioritized next actions
 
-1. Run backend integration/failure-injection tests for R2 delete failure, DO upload-intent recovery and upload/unlink races.
-2. Verify migration 0003 against the actual D1 environment before deploying the Worker version that depends on it.
-3. Configure Cloudflare rate limits for public auth routes.
-4. Run two-account/two-device tests for profile isolation, pairing, realtime, Moments, countdown and unlink.
-5. Complete provider credentials, email sender, App Store signing and physical-device QA.
+1. Complete CI #376 for migration 0004, auth-version revocation and membership/history D1 integrity tests.
+2. Add hosted failure injection for R2 delete/retry and concurrent invite/upload/unlink flows using disposable resources.
+3. Verify production Rate Limiting bindings and apply migrations 0003–0004 only after owner-approved release review.
+4. Run two-account/two-physical-iPhone tests for profile isolation, pairing, realtime, Moments, countdown and unlink.
+5. Complete Apple/Google credentials, verified email sender, App Store signing and physical-device QA.
 
 ## SMART scorecard
 
