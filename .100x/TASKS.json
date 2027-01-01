@@ -8,10 +8,10 @@
   "tasks": [
     {
       "task_id": "MSGN-P0-001",
-      "title": "Finish current branch CI including final iOS XCTest",
+      "title": "Pass full CI on current feature branch head",
       "status": "DONE",
       "depends_on": [],
-      "current_evidence": "CI #434 (run ID 53095175758) on commit c29b320680c7d0108e0af249a93b7a68284b127e completed both jobs successfully: Cloudflare verify passed (zero High/Critical advisories, Worker type-check, unit tests, 5 Workerd files / 16 tests, bundle build, Wrangler dry-run) and iOS build/test passed (40 XCTest, 0 failures).",
+      "current_evidence": "CI #439 (run ID 53096713349) passed on current PR head 82c0533e93ed1fcb429f4dbcf96a19ce87a88788: Cloudflare dependency audit 0 vulnerabilities, Worker type-check, 16 Node unit tests, 7 Workerd files / 19 integration tests, Worker build and Wrangler dry-run; iOS Simulator build and 40 XCTest passed with 0 failures.",
       "acceptance_criteria": [
         "Cloudflare verify job succeeds on current branch head",
         "iOS Simulator build succeeds on current branch head",
@@ -19,7 +19,7 @@
         "No High/Critical dependency audit findings",
         "No deployment or main-branch mutation is performed"
       ],
-      "next_action": "P0 complete for source snapshot c29b320. Preserve this CI gate for every subsequent code change."
+      "next_action": "DONE for current source head. Re-run the complete CI gate after every later source change."
     },
     {
       "task_id": "MSGN-P1-001",
@@ -62,18 +62,22 @@
         "Reunion and relationship history idempotency tests",
         "Durable media cleanup jobs with key idempotency, leases and exponential backoff",
         "Workerd tests for media privacy, upload intent recovery and deleted Moment denial",
-        "Workerd auth-version/password-reset/stale-refresh integration test"
+        "Workerd auth-version/password-reset/stale-refresh integration test",
+        "Workerd failure-injection test persists an R2 delete failure and completes cleanup on retry",
+        "Workerd test reclaims an expired cleanup lease after simulated worker interruption",
+        "Workerd concurrency test races Moment upload against unlink and verifies no shared D1 rows or couple-prefixed R2 objects remain while both personal accounts survive"
       ],
       "acceptance_criteria": [
-        "All D1 migration tests pass on current branch head",
-        "Invite redemption replay/concurrency test passes",
+        "All D1 migration tests pass on the current branch head",
+        "Invitation redemption replay/concurrency test passes",
         "Timezone validation edge cases pass",
-        "R2 delete failure and retry is verified with failure injection",
-        "Upload/unlink race and process interruption recover without orphaned media",
-        "Unlink preserves personal account/avatar data while deleting all shared data"
+        "Workerd R2 delete-failure/retry and expired-lease recovery tests pass",
+        "Workerd upload/unlink race test passes without shared-row or media orphans",
+        "Hosted Cloudflare R2 failure injection and Worker/DO interruption recovery pass in a disposable environment",
+        "Hosted unlink acceptance confirms shared deletion and preserves personal account/avatar data"
       ],
-      "next_action": "Run hosted R2 delete failure/retry and interrupted upload/unlink race tests against disposable Cloudflare resources; verify unlink cleanup in hosted environment.",
-      "current_evidence": "Cloudflare Workerd suite passed 5 files / 16 tests in CI #434: 5 data-integrity, 1 unlink isolation, 7 media lifecycle, 2 invitation concurrency/replay/expiry, 1 auth-version stale-token/refresh. Node unit tests passed timezone/IANA/DST, password, rate-limit and cleanup policies. Production D1 migrations 0003–0006 remain unapplied; hosted R2 failure injection/upload-unlink crash recovery remains unrun."
+      "next_action": "Run the same failure and concurrency scenarios against disposable hosted Cloudflare D1/R2/Durable Object resources; verify remote object listings and D1 rows after retries and interruptions. Do not use production for destructive test cases.",
+      "current_evidence": "CI #439 on current PR head 82c0533 passed 7 Workerd files / 19 tests, including invitation redemption, upload/unlink race, R2 delete-failure/retry and expired-lease recovery; 16 Node unit tests also passed, including timezone/IANA/DST validation. Hosted Cloudflare resource failure injection and two-device unlink remain NOT RUN. Production D1 migrations 0003–0006 remain unapplied."
     },
     {
       "task_id": "MSGN-P3-001",
