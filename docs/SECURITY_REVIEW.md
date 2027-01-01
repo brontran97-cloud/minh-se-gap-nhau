@@ -1,0 +1,64 @@
+# Security Review — Mình Sẽ Gặp Nhau
+
+Review date: 2027-01-01
+Repository: `brontran97-cloud/minh-se-gap-nhau`
+Branch: `feature/cloudflare-backend`
+PR: #2 (Draft, not merged)
+Review type: **SELF-REVIEW ONLY** — source and CI evidence, not an independent penetration test.
+Status: **PARTIAL / NOT READY FOR PRODUCTION**
+
+## Scope and evidence
+
+Reviewed Worker authentication and authorization, OIDC validation, password handling, D1 membership constraints, private R2 media access, rate-limit configuration, Durable Object media lifecycle and the iOS auth client. CI runs #350 and #375 passed Cloudflare verification on earlier snapshots; the current changes include migration 0004 and new auth-version/data-integrity tests and are awaiting CI #376.
+
+A successful type-check/build/test does not prove deployed configuration, provider credentials, physical-device behavior or resistance to a real attacker. No production D1 migration or Worker deployment was performed in this review.
+
+## Findings
+
+| ID | Severity before fix | Finding | Source remediation | Evidence / status |
+|---|---|---|---|---|
+| SEC-01 | High | Deleted Moment media could still be fetched while R2 cleanup was pending because authorization checked couple membership but not active D1 Moment metadata. | Media reads now require an exact, non-deleted Moment row and active membership; profile avatar reads require the current D1 avatar key and self/active-partner relationship. | Workerd integration coverage added; passed in CI #350/#375 prior to the latest auth-version additions. Re-run in #376. |
+| SEC-02 | High | Public auth endpoints lacked explicit rate limits. | Added 30 requests/minute per IP and route plus 5 requests/minute per hashed identity for registration, login and password-reset requests. Fails closed with 503 if the limiter is unavailable. | Wrangler dry-run and Cloudflare CI passed in #350/#375. Live production binding is not deployed/read-back verified. Cloudflare counters are approximate and location-scoped, not a strict global quota. |
+| SEC-03 | High | PBKDF2-SHA256 used 120,000 iterations. | New hashes use 600,000 iterations; legacy 120,000 hashes remain verifiable and are upgraded after successful login. Unknown-account login performs a fixed current-cost dummy KDF to reduce timing-based enumeration. | Unit tests cover new hashes, legacy compatibility, malformed hashes and dummy hash. OWASP PBKDF2 guidance is documented in references below. Latest CI #376 pending. |
+| SEC-04 | Medium | Registration response revealed whether an email already existed. | Duplicate registration now returns the same generic accepted response; iOS copy is non-enumerating. | Source change and iOS build in CI #350; revalidate current snapshot. |
+| SEC-05 | Medium | A direct Google ID-token login path did not bind the token to a one-time nonce. | Removed the unused direct-token route; the app uses Authorization Code + PKCE, state, stored nonce and one-time exchange code. | Source change; latest Wrangler build pending CI #376. |
+| SEC-06 | Medium | Identity-token validation did not require all temporal/identity claims. | Enforces provider algorithm/key ID/issuer, subject, audience/authorized party, issued-at, expiry and not-before; JWKS and Google code exchange have bounded 5-second network timeouts. Apple and Google flows verify the stored nonce. | Source and CI verification in earlier run #350; real Apple/Google provider tests remain blocked by credentials/capabilities. |
+| SEC-07 | Medium | Password changes revoked refresh sessions but did not invalidate stateless access JWTs immediately. | Added D1 `auth_version`; access tokens carry a version and every authenticated request compares it with the account version. Password reset/change increments the version and revokes refresh sessions. | Migration 0004 and Worker integration test added. **Awaiting CI #376**; not deployed. |
+| SEC-08 | Medium | Email verification/reset token selection and consumption were separate operations, permitting a race on concurrent redemption. | Token consumption uses conditional `UPDATE ... RETURNING` to claim a valid unused token once. | Source change and previous Cloudflare CI pass; concurrency acceptance still needed. |
+| SEC-09 | Medium | Logout cannot revoke an already issued stateless access token immediately. | Access JWT lifetime remains 15 minutes; refresh token is revoked on logout. Password change/reset is additionally protected by auth_version. | Accepted residual limitation for this MVP; an access token stolen before logout can remain usable until its short expiry. A per-session token ID/denylist could remove this window later. |
+| SEC-10 | Medium | Rate limits are not a global, exact anti-abuse counter. | Cloudflare Rate Limiting bindings are configured by route/IP and identity hash. | Residual platform limitation: Cloudflare rate-limit counters are approximate and evaluated at locations. Add edge WAF/bot controls and monitoring before broad public onboarding. |
+| SEC-11 | Medium | Replacing a profile avatar can leave an unreferenced old R2 object if deletion fails. | Current D1 authorization prevents the previous key from being served once avatar_key changes. | Storage cleanup durability is not yet implemented/tested for profile avatars; does not currently bypass authorization, but can leave orphan storage. |
+| SEC-12 | High release gate | Live provider, two-device and production unlink/media behavior have not been independently accepted. | Automated tests cover source-level D1/R2/DO paths; live provider and two-device acceptance remain a separate release gate. | NOT VERIFIED. Requires provider credentials/capabilities, verified email sender and two physical iPhones. |
+
+## Controls now in source
+
+- JWT: HS256/JWT header, issuer, audience, UUID subject, email, issued-at, expiry and maximum access-token lifetime.
+- Identity providers: fixed allowed algorithms, issuer/audience/azp/temporal checks, JWKS lookup timeout and state/nonce/PKCE for Google.
+- Passwords: PBKDF2-SHA256 600,000 iterations for new hashes, salted 16-byte random salt, 32-byte derived key, legacy upgrade path and unknown-account dummy derivation.
+- Auth abuse controls: per-route/IP and per-identity limiters; fail closed on limiter errors.
+- One-time email/OAuth artifacts: conditional atomic consumption.
+- Private media: D1 metadata authorization, active membership, exact media key binding and 404 for unauthorized resources.
+- Password reset/change: refresh-session revocation plus account auth_version invalidation of outstanding access JWTs.
+- Membership: D1 unique partial index for one active couple/account and trigger limiting a couple to two members.
+
+## Verification still required
+
+1. CI #376 must pass type-check, unit tests, D1/R2/DO tests, auth-version Worker integration test, Worker build, Wrangler dry-run, iOS build and XCTest.
+2. Test Cloudflare Rate Limiting behavior in the deployed account and confirm namespaces/bindings/read-back. Do not assume the per-location approximate counter is a global quota.
+3. Run R2 deletion failure injection and confirm durable retry after a Worker/DO interruption.
+4. Run concurrent invite redemption and concurrent upload/unlink against a disposable hosted environment.
+5. Verify Apple Sign In with the production App ID capability and a live identity token.
+6. Verify Google OAuth callback, PKCE, nonce and one-time code exchange with owner-supplied credentials.
+7. Verify email verification/reset with a verified sender and real mailboxes.
+8. Run two separate accounts on two physical iPhones, including stale session, logout, password change and unlink.
+9. Configure monitoring, alarms and Cloudflare WAF/bot controls before public onboarding.
+
+## References
+
+- OWASP Password Storage Cheat Sheet: PBKDF2-HMAC-SHA256 guidance (600,000 iterations) and Argon2id recommendation: https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
+- Cloudflare Rate Limiting API / Worker binding: https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
+- Cloudflare Wrangler configuration: https://developers.cloudflare.com/workers/wrangler/configuration/
+
+## Release verdict
+
+**NOT READY FOR PRODUCTION.** Source-level risk reduction is meaningful, but CI #376, deployed binding verification, live provider tests, hosted failure injection and two-device acceptance remain release gates. This document is a self-review, not an independent security audit.
