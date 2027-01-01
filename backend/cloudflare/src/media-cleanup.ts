@@ -5,7 +5,7 @@ export interface MediaCleanupEnvironment {
   MEDIA: R2Bucket;
 }
 
-async function enqueueMediaCleanup(env: Env, objectKey: string, coupleId: string, requestedBy: string): Promise<string> {
+export async function enqueueMediaCleanup(env: MediaCleanupEnvironment, objectKey: string, coupleId: string, requestedBy: string): Promise<string> {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   await env.DB.prepare(
@@ -17,7 +17,7 @@ async function enqueueMediaCleanup(env: Env, objectKey: string, coupleId: string
   return existing.id;
 }
 
-async function processMediaCleanupJob(env: Env, jobId: string): Promise<boolean> {
+export async function processMediaCleanupJob(env: MediaCleanupEnvironment, jobId: string): Promise<boolean> {
   const now = new Date().toISOString();
   const leaseUntil = cleanupLeaseUntil();
   const job = await env.DB.prepare(
@@ -43,7 +43,7 @@ async function processMediaCleanupJob(env: Env, jobId: string): Promise<boolean>
   }
 }
 
-async function processCleanupJob(env: Env, jobId: string): Promise<boolean> {
+export async function processCleanupJob(env: MediaCleanupEnvironment, jobId: string): Promise<boolean> {
   const now = new Date().toISOString();
   const leaseUntil = cleanupLeaseUntil();
   const job = await env.DB.prepare(
