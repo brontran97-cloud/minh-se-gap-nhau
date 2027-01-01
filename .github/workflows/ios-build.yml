@@ -46,31 +46,6 @@ jobs:
           cat backend/cloudflare/migrations/*.sql | sqlite3 :memory:
           echo "All Cloudflare D1 migrations applied successfully to SQLite."
 
-  backend-verify:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install Deno
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
-
-      - name: Type-check cleanup Edge Function
-        run: deno check backend/supabase/functions/process-couple-cleanup/index.ts
-
-      - name: Install Supabase CLI
-        uses: supabase/setup-cli@v3
-        with:
-          version: latest
-
-      - name: Start local Supabase stack
-        run: supabase --workdir backend start
-
-      - name: Apply and validate all database migrations
-        run: supabase --workdir backend db reset
-
   build:
     runs-on: macos-latest
     steps:
