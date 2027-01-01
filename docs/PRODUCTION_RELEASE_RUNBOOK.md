@@ -1,6 +1,6 @@
 # Production Release Runbook — Mình Sẽ Gặp Nhau
 
-Status: **PREPARED — NOT AUTHORIZED / NOT EXECUTED**
+Status: **PARTIAL — PRODUCTION D1 MIGRATIONS COMPLETE; WORKER DEPLOYMENT BLOCKED**
 Environment: Cloudflare production
 Worker: `minh-se-gap-nhau-api`
 D1: `minh-se-gap-nhau-db`
@@ -9,11 +9,7 @@ Date: 2027-01-01
 
 ## Release policy
 
-This runbook is preparation only. No production D1 migration or Worker deployment is authorized by creating this document. Execute only after:
-1. Current branch CI is green.
-2. Two-device/provider acceptance and hosted failure-injection gates are reviewed.
-3. Owner explicitly approves the production release.
-4. A backup and rollback plan is captured.
+The owner explicitly approved production migration and Worker deployment after backup, rehearsal and safety verification. Production D1 migrations 0001–0007 have now been applied and read back. Worker deployment remains blocked by missing production provider/email/rate-limit bindings. Do not deploy until those dependencies are configured and verified.
 
 ## Observed production baseline (read-only, 2027-01-01)
 
@@ -33,51 +29,40 @@ D1 database ID: `31deb9ef-2ca3-4a4f-81fc-b19fdda56648`.
 
 The remote schema therefore does not contain migrations 0003–0007. Do not deploy the current Worker before those changes are applied.
 
-## Phase 0 — preflight and baseline capture
+## Phase 0 — backup and staging rehearsal (completed with limitation)
 
-1. Verify account, Worker, D1 ID and R2 bucket from Cloudflare dashboard/API. Never infer a database from its name alone.
-2. Read current Worker deployment/version, Worker bindings, Cron schedule and Rate Limiting bindings.
-3. Export a D1 backup using the documented Wrangler D1 export command for the installed Wrangler version. Store the dump in approved private storage outside the repository; do not commit backup data.
-4. Record the D1 schema snapshot:
-   - `PRAGMA table_info(cleanup_jobs)`
-   - `PRAGMA table_info(users)`
-   - `PRAGMA table_info(sessions)`
-   - `SELECT name,sql FROM sqlite_master WHERE type='trigger'`
-   - `SELECT name FROM sqlite_master WHERE type='table'`
-5. Record row counts for all user/shared tables and inspect any non-zero results before migration.
-6. Compare current production objects to all migration files 0001–0007. No `d1_migrations` ledger was observed. Migrations 0001/0002 use `CREATE TABLE/INDEX/TRIGGER IF NOT EXISTS` and contain no data backfill, but rehearse their re-run against a disposable copy and verify object definitions before allowing Wrangler to create the ledger and record them. Never manually mark migrations applied without schema proof.
-7. Confirm additive migrations 0003–0007 against the baseline:
-   - 0003 adds `cleanup_jobs.lease_until`, creates `media_cleanup_jobs` and indexes.
-   - 0004 adds `users.auth_version`.
-   - 0005 adds `sessions.auth_version` and its active-session index.
-   - 0006 adds the couple-member reactivation trigger.
-   - 0007 creates `profile_media_cleanup_jobs` and its owner/status indexes for retryable profile avatar deletion.
-8. Run the same migration sequence against a fresh local D1 and a disposable staging D1; compare schemas and run the Worker integration suite.
+- Verified production Worker and D1 by Cloudflare resource IDs.
+- Captured pre-migration Time Travel bookmark `0000006b-00000000-00005153-7ac93d1c3fe919278629152e458ba810`.
+- D1-compatible SQL export completed and Cloudflare issued a signed download URL. The file was not downloaded or independently inspected; this is not an independently archived/restore-tested backup.
+- Confirmed all 16 application tables were empty before migration.
+- Created disposable APAC staging D1 `minh-se-gap-nhau-db-staging` (`c4b8db1b-dc31-4d99-98e7-2357516d6509`).
+- Applied source migrations 0001–0007 to staging with representative fixture rows. All migrations succeeded; fixture rows remained; `PRAGMA foreign_key_check` returned no violations.
+- Verified cleanup key idempotency, lease/retry scheduling, profile avatar cleanup queue, and the reactivation guard rejecting a third active member.
+- The provided `schema-acceptance.sql` could not run verbatim because Cloudflare's SQL API rejects TEMP table creation; equivalent assertions were executed individually.
 
-## Phase 1 — apply schema (owner-approved release step only)
+## Phase 1 — production D1 migration (completed)
 
-1. Verify branch/PR head and completed CI status. Do not deploy a different commit than the one reviewed.
-2. Verify the backup exists and is readable.
-3. Reconcile the absent migration ledger with Cloudflare's documented D1 migration workflow. If 0001/0002 cannot be safely re-applied, create a reviewed baseline reconciliation procedure; do not manually mark migrations applied without schema proof.
-4. Apply migrations in order, using the confirmed database ID and current Wrangler CLI:
-   - `0001_initial.sql`
-   - `0002_google_oauth.sql`
-   - `0003_durable_media_cleanup.sql`
-   - `0004_auth_version.sql`
-   - `0005_session_auth_version.sql`
-   - `0006_member_reactivation_guard.sql`
-   - `0007_profile_media_cleanup.sql`
-5. Read back columns, tables, indexes, and triggers. Verify all expected objects before deploying Worker code.
-6. Run a controlled D1 acceptance query/test after schema changes.
+- Verified the production schema matched the existing 0001/0002 baseline before mutation.
+- Created Wrangler-compatible `d1_migrations` bookkeeping table and recorded 0001/0002 as baseline only after checking their schema artifacts.
+- Applied exact source SQL for 0003–0007 sequentially and recorded each migration name.
+- Read-back confirms seven ledger entries, `cleanup_jobs.lease_until`, `users.auth_version`, `sessions.auth_version`, `media_cleanup_jobs`, `profile_media_cleanup_jobs`, and `couple_members_max_two_on_activate`.
+- Production user/shared row counts remain zero; `PRAGMA foreign_key_check` returned no violations.
+- Migrations were applied through the Cloudflare D1 API using exact source SQL; Wrangler CLI `migrations apply` was not run.
 
-## Phase 2 — Worker deployment (owner-approved release step only)
+## Phase 2 — Worker deployment (BLOCKED; not executed)
 
-1. Confirm secret values are set via Cloudflare secret bindings; never put `JWT_SECRET`, Google Client Secret or email credentials in Git.
-2. Confirm `DB`, `MEDIA`, `REALTIME`, `AUTH_IP_LIMITER` and `AUTH_IDENTITY_LIMITER` bindings target the correct production resources.
-3. Confirm Cron `*/5 * * * *`, Durable Object class/SQLite migration compatibility, workers.dev/custom domain and observability.
-4. Run `npm run build` and `npm run deploy -- --dry-run`.
-5. Deploy only the approved commit using the current Wrangler configuration.
-6. Read back Worker version/deployment, bindings, Cron, and secrets presence (never secret contents).
+Current Worker settings/secrets read-back:
+- Present: `JWT_SECRET`, `APPLE_CLIENT_ID`, `APP_ORIGIN`, `GOOGLE_REDIRECT_URI`, D1, R2 and Durable Object bindings.
+- Missing: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, email sending binding `EMAIL`, `EMAIL_FROM`, `AUTH_IP_LIMITER` and `AUTH_IDENTITY_LIMITER`.
+- Worker source explicitly fails closed for Google OAuth without its client ID/secret and for email registration/password reset without email delivery configuration.
+- The current production Worker remains an older version; no new Worker deployment was attempted.
+
+Owner dependencies required before deployment:
+1. Configure Google OAuth Client ID and Client Secret as Cloudflare Worker bindings/secrets.
+2. Configure a verified transactional email sending binding and `EMAIL_FROM`.
+3. Ensure `AUTH_IP_LIMITER` and `AUTH_IDENTITY_LIMITER` are present in the deployed Worker version.
+4. Use the current reviewed feature-branch source and a verified deployment path; never expose credentials in Git or chat.
+5. Read back all bindings and secret names before deployment, then run post-deploy smoke tests.
 
 ## Phase 3 — post-deploy smoke tests
 
