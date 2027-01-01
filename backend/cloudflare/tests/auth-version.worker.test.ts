@@ -53,6 +53,16 @@ describe("Access token version revocation", () => {
       "INSERT INTO users (id,email,created_at,updated_at,auth_version) VALUES (?,?,?,?,0)"
     ).bind(userId, email, now, now).run();
 
+    const refreshToken = "refresh-token-before-password-change-" + userId;
+    const refreshDigest = new Uint8Array(await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(refreshToken)
+    ));
+    const refreshHash = Array.from(refreshDigest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    await env.DB.prepare(
+      "INSERT INTO sessions (id,user_id,refresh_token_hash,created_at,expires_at,auth_version) VALUES (?,?,?,?,?,0)"
+    ).bind(nextUUID(), userId, refreshHash, now, new Date(Date.now() + 60 * 60 * 1000).toISOString()).run();
+
     const oldToken = await accessToken(userId, email, 0);
     const before = await SELF.fetch("https://worker.test/v1/me", {
       headers: { Authorization: "Bearer " + oldToken }
@@ -72,6 +82,23 @@ describe("Access token version revocation", () => {
       password_updated: true,
       reauthentication_required: true
     });
+
+    const revokedSession = await env.DB.prepare(
+      "SELECT revoked_at,auth_version FROM sessions WHERE refresh_token_hash=?"
+    ).bind(refreshHash).first<{ revoked_at: string | null; auth_version: number }>();
+    expect(revokedSession?.revoked_at).not.toBeNull();
+    expect(revokedSession?.auth_version).toBe(0);
+
+    // Simulate a stale refresh record surviving a concurrent/replayed cleanup path:
+    // the stored auth_version must still prevent it from minting a token.
+    await env.DB.prepare("UPDATE sessions SET revoked_at=NULL WHERE refresh_token_hash=?")
+      .bind(refreshHash).run();
+    const staleRefresh = await SELF.fetch("https://worker.test/v1/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken })
+    });
+    expect(staleRefresh.status).toBe(401);
 
     const rejected = await SELF.fetch("https://worker.test/v1/me", {
       headers: { Authorization: "Bearer " + oldToken }
