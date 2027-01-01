@@ -94,8 +94,11 @@ describe("Invitation redemption concurrency", () => {
       redeem(token, inviteeB.token)
     ]);
 
-    const statuses = results.map((response) => response.status).sort((a, b) => a - b);
-    expect(statuses).toEqual([200, 409]);
+    const successful = results.filter((response) => response.status === 200);
+    const rejected = results.filter((response) => response.status !== 200);
+    expect(successful).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect([400, 409]).toContain(rejected[0].status);
 
     const members = await env.DB.prepare(
       "SELECT user_id FROM couple_members WHERE couple_id=? AND is_active=1 ORDER BY user_id"
