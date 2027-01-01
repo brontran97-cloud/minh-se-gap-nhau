@@ -430,8 +430,14 @@ struct PairingView: View {
 private struct CoupleLocationCard: View {
     let members: [CoupleMemberProfile]
     let currentUserID: UUID?
-    private var currentMember: CoupleMemberProfile? { members.first { $0.userID == currentUserID } }
-    private var partnerMember: CoupleMemberProfile? { members.first { $0.userID != currentUserID } }
+    private var currentMember: CoupleMemberProfile? {
+        guard let currentUserID else { return nil }
+        return members.first { $0.userID == currentUserID }
+    }
+    private var partnerMember: CoupleMemberProfile? {
+        guard let currentUserID else { return nil }
+        return members.first { $0.userID != currentUserID }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -468,11 +474,12 @@ private struct CoupleLocationCard: View {
     }
 
     private func memberRow(_ member: CoupleMemberProfile, at date: Date) -> some View {
-        HStack(alignment: .top, spacing: 11) {
-            Image(systemName: member.userID == currentUserID ? "person.crop.circle.fill" : "heart.circle.fill")
+        let isCurrentUser = currentUserID.map { member.userID == $0 } ?? false
+        return HStack(alignment: .top, spacing: 11) {
+            Image(systemName: isCurrentUser ? "person.crop.circle.fill" : "heart.circle.fill")
                 .font(.system(size: 28)).foregroundStyle(AppTheme.dustyRose)
             VStack(alignment: .leading, spacing: 4) {
-                Text(member.userID == currentUserID ? "Bạn" : "Người ấy")
+                Text(isCurrentUser ? "Bạn" : "Người ấy")
                     .font(AppTypography.caption.weight(.semibold)).foregroundStyle(AppTheme.muted)
                 Text(member.location?.displayName ?? "Chưa cập nhật vị trí")
                     .font(AppTypography.secondary.weight(.semibold)).foregroundStyle(AppTheme.charcoal)
