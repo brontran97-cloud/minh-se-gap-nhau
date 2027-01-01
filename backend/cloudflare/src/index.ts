@@ -92,29 +92,31 @@ export class CoupleRealtimeRoom extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
-    const intents = await this.ctx.storage.list<MomentUploadIntent>({ prefix: "upload:" });
-    let retryRequired = false;
-    for (const [intentKey, intent] of intents) {
-      try {
-        const committed = await this.env.DB.prepare(
-          "SELECT 1 FROM moments WHERE id=? AND storage_key=?"
-        ).bind(intent.momentId, intent.key).first();
-        if (!committed) await this.env.MEDIA.delete(intent.key);
-        await this.ctx.storage.delete(intentKey);
-      } catch (error) {
-        retryRequired = true;
-        console.error(JSON.stringify({
-          level: "error",
-          event: "moment_upload_intent_recovery_failed",
-          momentId: intent.momentId,
-          error: String(error)
-        }));
+    await this.runExclusive(async () => {
+      const intents = await this.ctx.storage.list<MomentUploadIntent>({ prefix: "upload:" });
+      let retryRequired = false;
+      for (const [intentKey, intent] of intents) {
+        try {
+          const committed = await this.env.DB.prepare(
+            "SELECT 1 FROM moments WHERE id=? AND storage_key=?"
+          ).bind(intent.momentId, intent.key).first();
+          if (!committed) await this.env.MEDIA.delete(intent.key);
+          await this.ctx.storage.delete(intentKey);
+        } catch (error) {
+          retryRequired = true;
+          console.error(JSON.stringify({
+            level: "error",
+            event: "moment_upload_intent_recovery_failed",
+            momentId: intent.momentId,
+            error: String(error)
+          }));
+        }
       }
-    }
-    const remaining = await this.ctx.storage.list<MomentUploadIntent>({ prefix: "upload:" });
-    if (retryRequired || remaining.size > 0) {
-      await this.ctx.storage.setAlarm(Date.now() + 60_000);
-    }
+      const remaining = await this.ctx.storage.list<MomentUploadIntent>({ prefix: "upload:" });
+      if (retryRequired || remaining.size > 0) {
+        await this.ctx.storage.setAlarm(Date.now() + 60_000);
+      }
+    });
   }
 
   private broadcast(payload: { type: string; coupleId: string; actorId: string; createdAt: string }): void {
@@ -868,10 +870,15 @@ async function unlinkCouple(env: Env, user: AuthUser, ctx: ExecutionContext): Pr
 }
 
 async function retryCleanup(env: Env, user: AuthUser): Promise<Response> {
-  const jobs = await env.DB.prepare("SELECT id FROM cleanup_jobs WHERE requested_by=? AND status<>'completed' ORDER BY created_at")
-    .bind(user.id).all<{ id: string }>();
+  const [coupleJobs, mediaJobs] = await Promise.all([
+    env.DB.prepare("SELECT id FROM cleanup_jobs WHERE requested_by=? AND status<>'completed' ORDER BY created_at")
+      .bind(user.id).all<{ id: string }>(),
+    env.DB.prepare("SELECT id FROM media_cleanup_jobs WHERE requested_by=? AND status<>'completed' ORDER BY created_at")
+      .bind(user.id).all<{ id: string }>()
+  ]);
   let complete = true;
-  for (const job of jobs.results ?? []) complete = (await processCleanupJob(env, job.id)) && complete;
+  for (const job of coupleJobs.results ?? []) complete = (await processCleanupJob(env, job.id)) && complete;
+  for (const job of mediaJobs.results ?? []) complete = (await processMediaCleanupJob(env, job.id)) && complete;
   return json({ cleanup_complete: complete });
 }
 
