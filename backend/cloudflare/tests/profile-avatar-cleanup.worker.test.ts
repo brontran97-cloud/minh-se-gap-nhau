@@ -186,7 +186,7 @@ describe("Durable profile avatar cleanup", () => {
   it("never deletes a currently referenced avatar and can enqueue it again after replacement", async () => {
     const userId = nextUUID();
     const avatarKey = "profiles/" + userId + "/current.jpg";
-    const user = await seedUser(avatarKey);
+    const user = await seedUser(avatarKey, userId);
     await env.MEDIA.put(avatarKey, jpeg);
     const jobId = await enqueueProfileMediaCleanup(env, avatarKey, user.id);
 
@@ -208,7 +208,7 @@ describe("Durable profile avatar cleanup", () => {
   it("keeps only the canonical avatar when two uploads race", async () => {
     const userId = nextUUID();
     const oldKey = "profiles/" + userId + "/race-old.jpg";
-    const user = await seedUser(oldKey);
+    const user = await seedUser(oldKey, userId);
     await env.MEDIA.put(oldKey, jpeg);
 
     const responses = await Promise.all([
