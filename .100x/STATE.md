@@ -8,7 +8,7 @@
 - Base branch for PR #2: `feature/relationship-moments`
 - PR #2: https://github.com/brontran97-cloud/minh-se-gap-nhau/pull/2
 - PR state: Draft, open, unmerged
-- Latest relevant commit: `f977e37329240bfd0fbbc9a4a4e5fa6e99bb7f8e`
+- Latest branch head: `0999387e7a9e5424d3a6ad1fde14a60f0796d680` (checkpoint/doc commit); latest code-validation snapshot: `f977e37329240bfd0fbbc9a4a4e5fa6e99bb7f8e`
 - Last source/doc update: 2027-01-01
 
 ## Goal
@@ -72,14 +72,31 @@ Commit `f977e37329240bfd0fbbc9a4a4e5fa6e99bb7f8e`:
 - Wrangler dry-run passed.
 - iOS XcodeGen and widget metadata validation passed.
 - iOS Simulator build passed.
-- XCTest was still running at last read; final result NOT YET VERIFIED.
+- XCTest job was subsequently cancelled by GitHub Actions when newer commits superseded the run; this is NOT a test failure, but it is also NOT a pass. A new run is pending for the latest checkpoint branch head.
 
 ### Other relevant runs
 
-- #394, run ID `53094172344`, same commit: Cloudflare verification passed; iOS Simulator build/test was still in progress at last read.
+- #394, run ID `53094172344`, same source commit: Cloudflare verification passed; iOS job was superseded/cancelled before final XCTest evidence.
+- #414, run ID `53094695527`, branch head `0999387e...`: pending at last read; this is the latest CI attempt and must be polled.
 - #391, run ID `53094085849`, earlier commit: Cloudflare verification passed; iOS Simulator build/test was in progress.
 - #350, run ID `53092147361`: full workflow completed successfully on an earlier security-hardening snapshot.
 - #324, run ID `53087123838`: both Cloudflare and iOS/XCTest passed on an earlier baseline.
+
+## Production D1 read-back — 2027-01-01
+
+Read-only inspection of `minh-se-gap-nhau-db` confirmed 16 existing tables:
+`audit_events`, `cleanup_jobs`, `couple_members`, `couples`, `email_tokens`, `invitations`, `moments`, `oauth_codes`, `oauth_states`, `profiles`, `relationship_history`, `relationship_profiles`, `reunion_history`, `reunion_plans`, `sessions`, `users`.
+
+Confirmed:
+- `media_cleanup_jobs` absent.
+- `users.auth_version` absent.
+- `sessions.auth_version` absent.
+- `couple_members_max_two` INSERT trigger present.
+- Couple-member reactivation UPDATE trigger absent.
+- Counts for users, couples, couple_members, moments, invitations and audit_events are all zero.
+- No visible `d1_migrations` table was found; migration status is inferred from actual schema artifacts.
+
+Therefore remote D1 does NOT have migrations 0003–0006. Latest Worker source remains undeployed.
 
 ## Production state — distinguish from source/CI
 
@@ -89,7 +106,7 @@ Commit `f977e37329240bfd0fbbc9a4a4e5fa6e99bb7f8e`:
 - Remote D1 migrations 0001 and 0002 were applied previously.
 - Remote D1 migrations 0003, 0004, 0005 and 0006 have NOT been applied.
 - Latest Worker source has NOT been deployed.
-- Last verified D1 read showed no user accounts, couples or Moments.
+- Latest read-only production D1 queries show zero users, couples, couple_members, Moments, invitations and audit_events.
 - No provider credentials or user secrets are stored in this checkpoint.
 
 ## Release blockers / owner resources
@@ -108,14 +125,13 @@ During this conversation an early create-file call omitted the feature branch ar
 
 ## Next actions — single write lane
 
-1. Poll run #395 until XCTest completes. If failure, inspect exact job log, fix, rerun. Do not repeat passed Cloudflare verification unnecessarily.
-2. Update `.100x/TASKS.json`, `.100x/EVIDENCE.md`, `.100x/RESOURCE_LEDGER.json`, `.100x/DECISIONS.md` and this state using read-back verified evidence.
-3. Update `docs/SECURITY_REVIEW.md` SEC-07 to include session.auth_version fencing/migration 0005; record migration 0006 and latest CI state.
-4. Update `docs/IMPLEMENTATION_STATUS.md`, `docs/SMART_PRODUCT_REVIEW.md`, `backend/cloudflare/README.md` and ADRs to migrations 0001–0006 and correct CI evidence.
-5. P2: add bounded integration tests for invite redemption replay/concurrency, time-zone parsing and full unlink data isolation where feasible.
-6. P3: prepare owner-run two-device checklist; mark BLOCKED until two devices and provider setup are available.
-7. P4: prepare migration/deploy runbook and rollback, but do NOT apply production migrations or deploy without owner approval.
-8. P5: notifications, reminders, Universal Links and physical device QA remain backlog/dependency work.
+1. Poll CI #414 (run ID `53094695527`) until Cloudflare and iOS/XCTest jobs complete. Run #395's Cloudflare verification and iOS Simulator build passed, but XCTest was cancelled when newer commits superseded it.
+2. Keep all `.100x/` checkpoint files synchronized with live PR, CI and production read-back.
+3. Add invite-redeem replay/concurrency and timezone tests; add hosted failure-injection tests in a disposable environment.
+4. Prepare and execute the two-account/two-device acceptance matrix when two physical iPhones and provider setup are available.
+5. Prepare the production migration/deploy runbook and rollback; do NOT apply remote migrations or deploy without explicit owner approval.
+6. Update PR #2 description after CI #414 settles; keep it Draft/unmerged and state clearly that migrations 0003–0006 are not applied remotely.
+7. Continue P5 only after P4: push notifications, reminders, Universal Links, physical camera/accessibility and App Store/TestFlight readiness.
 
 ## Resume protocol
 
