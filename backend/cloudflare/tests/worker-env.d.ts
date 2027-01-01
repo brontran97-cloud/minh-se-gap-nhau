@@ -5,6 +5,8 @@ declare module "cloudflare:workers" {
     DB: D1Database;
     MEDIA: R2Bucket;
     REALTIME: DurableObjectNamespace;
+    AUTH_IP_LIMITER: { limit(input: { key: string; delta?: number }): Promise<{ success: boolean }> };
+    AUTH_IDENTITY_LIMITER: { limit(input: { key: string; delta?: number }): Promise<{ success: boolean }> };
     TEST_MIGRATIONS: D1Migration[];
   }
 }
