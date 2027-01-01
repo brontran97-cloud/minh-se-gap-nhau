@@ -38,6 +38,12 @@ interface CoupleRow {
   member_count: number;
 }
 
+interface MomentUploadIntent {
+  key: string;
+  momentId: string;
+  createdAt: number;
+}
+
 const ACCESS_TOKEN_SECONDS = 15 * 60;
 const REFRESH_TOKEN_SECONDS = 60 * 60 * 24 * 30;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -85,6 +91,32 @@ export class CoupleRealtimeRoom extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
+  async alarm(): Promise<void> {
+    const intents = await this.ctx.storage.list<MomentUploadIntent>({ prefix: "upload:" });
+    let retryRequired = false;
+    for (const [intentKey, intent] of intents) {
+      try {
+        const committed = await this.env.DB.prepare(
+          "SELECT 1 FROM moments WHERE id=? AND storage_key=?"
+        ).bind(intent.momentId, intent.key).first();
+        if (!committed) await this.env.MEDIA.delete(intent.key);
+        await this.ctx.storage.delete(intentKey);
+      } catch (error) {
+        retryRequired = true;
+        console.error(JSON.stringify({
+          level: "error",
+          event: "moment_upload_intent_recovery_failed",
+          momentId: intent.momentId,
+          error: String(error)
+        }));
+      }
+    }
+    const remaining = await this.ctx.storage.list<MomentUploadIntent>({ prefix: "upload:" });
+    if (retryRequired || remaining.size > 0) {
+      await this.ctx.storage.setAlarm(Date.now() + 60_000);
+    }
+  }
+
   private broadcast(payload: { type: string; coupleId: string; actorId: string; createdAt: string }): void {
     const message = JSON.stringify(payload);
     for (const socket of this.ctx.getWebSockets()) {
@@ -111,20 +143,27 @@ export class CoupleRealtimeRoom extends DurableObject<Env> {
     }
     const momentId = crypto.randomUUID();
     const key = "moments/" + coupleId + "/" + momentId + extensionFor(contentType);
+    const intentKey = "upload:" + momentId;
     const now = new Date().toISOString();
-    await this.env.MEDIA.put(key, bytes, {
-      httpMetadata: { contentType },
-      customMetadata: { coupleId, authorId: actorId, momentId }
-    });
+    // Durable write-ahead intent closes the R2/D1 crash window.
+    await this.ctx.storage.put<MomentUploadIntent>(intentKey, { key, momentId, createdAt: Date.now() });
+    await this.ctx.storage.setAlarm(Date.now() + 60_000);
     try {
+      await this.env.MEDIA.put(key, bytes, {
+        httpMetadata: { contentType },
+        customMetadata: { coupleId, authorId: actorId, momentId }
+      });
       await this.env.DB.prepare(
         "INSERT INTO moments (id,couple_id,author_user_id,storage_key,content_type,caption,place_label,location_shared,created_at) VALUES (?,?,?,?,?,?,?,?,?)"
       ).bind(momentId, coupleId, actorId, key, contentType, caption, locationShared ? placeLabel : null, locationShared ? 1 : 0, now).run();
+      await this.ctx.storage.delete(intentKey);
     } catch (error) {
       try {
         await this.env.MEDIA.delete(key);
+        await this.ctx.storage.delete(intentKey);
       } catch (cleanupError) {
-        await enqueueMediaCleanup(this.env, key, coupleId, actorId);
+        try { await enqueueMediaCleanup(this.env, key, coupleId, actorId); } catch { /* Durable Object intent remains the fallback queue. */ }
+        await this.ctx.storage.setAlarm(Date.now() + 60_000);
         console.error(JSON.stringify({ level: "error", event: "moment_upload_compensation_queued", momentId, error: String(cleanupError) }));
       }
       throw error;
