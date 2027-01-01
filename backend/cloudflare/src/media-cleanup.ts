@@ -66,16 +66,13 @@ export async function processProfileMediaCleanupJob(env: MediaCleanupEnvironment
     return existing?.status === "completed";
   }
 
-  const activeAvatar = await env.DB.prepare(
-    "SELECT 1 AS present FROM profiles WHERE user_id=? AND avatar_key=?"
-  ).bind(job.owner_user_id, job.object_key).first<{ present: number }>();
-  if (activeAvatar) {
-    const completedAt = new Date().toISOString();
-    await env.DB.prepare(
-      "UPDATE profile_media_cleanup_jobs SET status='completed',completed_at=?,updated_at=?,lease_until=NULL,last_error='object_still_referenced' WHERE id=?"
-    ).bind(completedAt, completedAt, jobId).run();
-    return true;
-  }
+  // Retain the object only if D1 still points to it at the exact update.
+  // This conditional write closes the race with a concurrent avatar replacement.
+  const retainedAt = new Date().toISOString();
+  const retained = await env.DB.prepare(
+    "UPDATE profile_media_cleanup_jobs SET status='completed',completed_at=?,updated_at=?,lease_until=NULL,last_error='object_still_referenced' WHERE id=? AND EXISTS (SELECT 1 FROM profiles WHERE user_id=? AND avatar_key=?)"
+  ).bind(retainedAt, retainedAt, jobId, job.owner_user_id, job.object_key).run();
+  if (Number(retained.meta.changes ?? 0) === 1) return true;
 
   try {
     await env.MEDIA.delete(job.object_key);
