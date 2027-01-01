@@ -43,8 +43,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y sqlite3
-          cat backend/cloudflare/migrations/*.sql | sqlite3 :memory:
-          echo "All Cloudflare D1 migrations applied successfully to SQLite."
+          cat backend/cloudflare/migrations/*.sql backend/cloudflare/tests/schema-acceptance.sql | sqlite3 -bail :memory:
+          echo "All Cloudflare D1 migrations and cleanup lifecycle assertions passed."
 
   build:
     runs-on: macos-latest
