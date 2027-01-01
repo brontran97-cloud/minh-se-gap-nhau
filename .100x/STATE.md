@@ -2,13 +2,13 @@
 
 - Project ID: MSGN-IOS
 - Run ID: MSGN-20270101-02
-- Status: PARTIAL / CONTINUING — P0 complete; P1/P2 source verification passed; hosted and release gates remain
+- Status: PARTIAL / CONTINUING — application-source CI fully green; hosted, two-device and production-release gates remain
 - Repository: https://github.com/brontran97-cloud/minh-se-gap-nhau
 - Active branch: `feature/cloudflare-backend`
 - Base branch for PR #2: `feature/relationship-moments`
 - PR #2: https://github.com/brontran97-cloud/minh-se-gap-nhau/pull/2
 - PR state: Draft, open, unmerged
-- Latest code-validation snapshot: `82c0533e93ed1fcb429f4dbcf96a19ce87a88788` (current PR head; both Cloudflare and iOS jobs passed CI #439)
+- Latest application-source full-green snapshot: `becd51447c9f1ad219242746f6fa273b270ba15d` (CI #469, 25 Workerd / 40 XCTest). Workflow-only successor `9e28252a1ce0b433501b29ef2a0eff632682954a` passed both CI #472 jobs; current branch head is `c8d65cd09acf87a4de938379b0ddd23f821e4e51` (docs-only checkpoint update).
 - Last source/doc update: 2027-01-01
 
 ## Goal
@@ -47,8 +47,10 @@ Deliver a free native SwiftUI iOS app for exactly two partners: independent acco
 - [x] D1 migration 0004 account `auth_version`.
 - [x] D1 migration 0005 session `auth_version`, to prevent stale refresh token rotation after credential change.
 - [x] D1 migration 0006 max-two-members trigger on reactivation UPDATE.
+- [x] D1 migration 0007 owner-scoped durable cleanup jobs for personal profile avatars.
 - [x] Couple-scoped serialization, durable upload intents, DO alarm recovery, unlink media gate and R2 cleanup retry.
 - [x] Private media access tied to current, non-deleted D1 Moment rows and active membership; current avatar key and owner/partner checks for avatars.
+- [x] Avatar replacement/removal queues old keys in D1, protects the currently referenced avatar, and retries failed R2 deletion with leases, Cron and authenticated retry.
 - [x] Auth abuse controls: route/IP and hashed identity rate limit bindings, generic registration response and fixed-cost dummy KDF for unknown accounts.
 - [x] PBKDF2-SHA256 600,000 iterations for new hashes; legacy 120,000 hashes remain verifiable and migrate on successful login.
 - [x] OIDC claim validation, Google Authorization Code + PKCE/state/nonce/exchange, bounded provider network timeouts.
@@ -61,41 +63,33 @@ Deliver a free native SwiftUI iOS app for exactly two partners: independent acco
 
 ## Current verification
 
-### Latest current-head CI #439 — run ID `53096713349`
+### Latest complete application-source CI #469 — run ID 53112055820
 
-Validated current PR-head commit: `82c0533e93ed1fcb429f4dbcf96a19ce87a88788`.
+Validated application-source commit: becd51447c9f1ad219242746f6fa273b270ba15d.
 
-Both GitHub Actions jobs completed successfully:
-
-Cloudflare verification:
-- Dependency audit: **0 vulnerabilities**, including zero High/Critical.
+Cloudflare:
+- Dependency audit: **0 vulnerabilities**.
 - Worker TypeScript type-check: passed.
 - Node unit tests: **16 passed**.
-- Workerd integration: **7 test files, 19 tests passed**.
-  - Data integrity: 5
-  - Unlink isolation: 1
-  - Moment media lifecycle/privacy: 7
-  - Invitation redemption: 2
-  - Auth-version invalidation: 1
-  - Upload/unlink race: 1
-  - Media cleanup retry/expired lease: 2
-- Worker build and Wrangler deploy dry-run: passed.
+- Workerd D1/R2/Durable Object integration: **8 files, 25 tests passed**.
+- Worker bundle build and Wrangler dry-run: passed.
 
 iOS:
 - XcodeGen and WidgetKit metadata validation: passed.
 - iOS Simulator build: passed.
 - XCTest: **40 tests, 0 failures; TEST SUCCEEDED**.
 
-P0 is complete for the current PR head `82c0533...`, not merely for the earlier c29b snapshot.
+### Workflow-only PR-head CI #472 — run ID 53112571871
 
-### Boundaries of this evidence
+Commit: 9e28252a1ce0b433501b29ef2a0eff632682954a. Both Cloudflare verification and iOS build/test jobs completed **SUCCESS**. This commit changes only the GitHub Actions concurrency key; no application, migration or test source changed. Cloudflare passed 25 Workerd tests and iOS passed 40 XCTest with 0 failures.
 
-- The R2 delete-failure/retry and upload/unlink race tests are Workerd integration tests with controlled test fixtures. They are **not** hosted Cloudflare failure-injection tests.
-- The current Worker has not been deployed to production.
-- No production D1 migrations were applied.
+### Evidence boundaries
+
+- Workerd cleanup failure/retry cases use simulated D1/R2/Durable Object bindings and controlled fixtures; they are not hosted Cloudflare failure-injection tests.
+- The latest branch Worker source is not deployed to production.
+- Production D1 migrations 0003–0007 are not applied.
 - Live Apple/Google/email provider flows and two-physical-iPhone acceptance remain unverified.
 - Security review remains self-review only; no independent penetration test has been completed.
-
 ## Production D1 read-back — 2027-01-01
 
 Read-only inspection of `minh-se-gap-nhau-db` confirmed 16 existing tables:
@@ -103,6 +97,7 @@ Read-only inspection of `minh-se-gap-nhau-db` confirmed 16 existing tables:
 
 Confirmed:
 - `media_cleanup_jobs` absent.
+- `profile_media_cleanup_jobs` absent.
 - `users.auth_version` absent.
 - `sessions.auth_version` absent.
 - `couple_members_max_two` INSERT trigger present.
@@ -110,7 +105,7 @@ Confirmed:
 - Counts for users, couples, couple_members, moments, invitations and audit_events are all zero.
 - No visible `d1_migrations` table was found; migration status is inferred from actual schema artifacts.
 
-Therefore remote D1 does NOT have migrations 0003–0006. Latest Worker source remains undeployed.
+Therefore remote D1 does NOT have migrations 0003–0007. Latest Worker source remains undeployed.
 
 ## Production state — distinguish from source/CI
 
@@ -118,7 +113,7 @@ Therefore remote D1 does NOT have migrations 0003–0006. Latest Worker source r
 - workers.dev was enabled and the older deployed Worker returned HTTP 200 on `GET /health` and HTTP 401 on unauthenticated `GET /v1/me`.
 - Those smoke checks apply to the then-deployed Worker, NOT the latest source revision.
 - Remote D1 migrations 0001 and 0002 were applied previously.
-- Remote D1 migrations 0003, 0004, 0005 and 0006 have NOT been applied.
+- Remote D1 migrations 0003, 0004, 0005, 0006 and 0007 have NOT been applied.
 - Latest Worker source has NOT been deployed.
 - Latest read-only production D1 queries show zero users, couples, couple_members, Moments, invitations and audit_events.
 - No provider credentials or user secrets are stored in this checkpoint.
@@ -129,7 +124,7 @@ Therefore remote D1 does NOT have migrations 0003–0006. Latest Worker source r
 2. Owner Google OAuth Client ID and Client Secret, then live Authorization Code + PKCE callback test.
 3. Verified transactional email sender/domain and real mailbox tests; registration/reset remain fail-closed without it.
 4. Two real accounts on two physical iPhones for auth, pairing, realtime, media, logout/password reset and unlink.
-5. Explicit owner approval before applying remote migrations 0003–0006 and deploying the current Worker.
+5. Explicit owner approval before applying remote migrations 0003–0007 and deploying the current Worker.
 6. Live hosted R2 failure injection and interrupted upload/unlink race recovery.
 7. Independent security review/penetration test; current security review is SELF-REVIEW ONLY.
 
@@ -139,15 +134,14 @@ During this conversation an early create-file call omitted the feature branch ar
 
 ## Next actions — single write lane
 
-1. P0 is complete for the current PR head `82c0533...` on CI #439. Preserve the full CI gate after every subsequent source change.
-2. P1/P2: run hosted verification in a disposable Cloudflare environment: real D1/R2/DO bindings, R2 delete failure/retry, expired lease after Worker/DO interruption, concurrent upload/unlink, invitation redemption and rate-limit behavior. Do not use production for destructive tests.
-3. P1: verify Apple Sign In, Google OAuth Authorization Code + PKCE and transactional email using owner-provided capabilities, credentials and verified sender; obtain independent security review.
-4. P3: execute `docs/TWO_DEVICE_ACCEPTANCE.md` on two physical iPhones using two separate test accounts after a test backend and provider setup are ready.
-5. P4: reconcile the missing remote D1 migration ledger, create and verify an external backup, rehearse migrations on disposable D1, then request explicit owner approval before production migrations or Worker deployment.
-6. P5: after product acceptance and a stable backend, finish push notifications/reminders, Universal Links, TestFlight/App Store signing, physical camera/offline/accessibility QA and operational monitoring.
+1. Application-source CI #469 is fully green on `becd514`: 16 Node tests, 25 Workerd tests and 40 XCTest. Workflow-only commit `9e28252` passed both CI #472 jobs.
+2. P1/P2: run hosted verification in a disposable Cloudflare environment with actual D1/R2/DO bindings: R2 deletion failures/retries, expired leases after Worker/DO interruption, avatar replacement/deletion, concurrent upload/unlink, invitation replay and rate-limit behavior.
+3. P1: verify Apple Sign In, Google Authorization Code + PKCE and transactional email with owner-provided capabilities, credentials and verified sender; obtain independent security review.
+4. P3: execute `docs/TWO_DEVICE_ACCEPTANCE.md` using two independent accounts on two physical iPhones once provider/test backend setup is ready.
+5. P4: reconcile the missing remote D1 migration ledger, create and verify an external backup, rehearse migrations 0001–0007 on disposable D1, then request explicit owner approval before production migration/deployment.
+6. P5: after stable hosted acceptance, finish push notifications/reminders, Universal Links, TestFlight/App Store signing, physical camera/offline/accessibility QA and operational monitoring.
 7. Keep PR #2 Draft/unmerged and `main` untouched unless the owner explicitly changes that instruction.
-8. Keep this checkpoint, TASKS, EVIDENCE and PR description synchronized with the live branch and verified results.
-
+8. Keep this checkpoint, task ledger, resource ledger, evidence log and PR description synchronized with verified GitHub state.
 ## Resume protocol
 
 In a new conversation, say: **“Tiếp tục Mình Sẽ Gặp Nhau theo checkpoint 100x.”**

@@ -47,7 +47,8 @@
         "sessions_auth_version_column": false,
         "media_cleanup_jobs_table": false,
         "couple_members_max_two_insert_trigger": true,
-        "couple_members_max_two_reactivation_update_trigger": false
+        "couple_members_max_two_reactivation_update_trigger": false,
+        "profile_media_cleanup_jobs_table": false
       },
       "row_counts": {
         "users": 0,
@@ -90,7 +91,8 @@
       "0003_durable_media_cleanup.sql",
       "0004_auth_version.sql",
       "0005_session_auth_version.sql",
-      "0006_member_reactivation_guard.sql"
+      "0006_member_reactivation_guard.sql",
+      "0007_profile_media_cleanup.sql"
     ],
     "remote_confirmed": [
       "0001_initial.sql",
@@ -100,22 +102,24 @@
       "0003_durable_media_cleanup.sql",
       "0004_auth_version.sql",
       "0005_session_auth_version.sql",
-      "0006_member_reactivation_guard.sql"
+      "0006_member_reactivation_guard.sql",
+      "0007_profile_media_cleanup.sql"
     ],
     "evidence": "Read-only production D1 schema/table/column/trigger inspection on 2027-01-01. There is no visible d1_migrations table; migration state is inferred from required schema artifacts."
   },
   "ci": {
     "latest_completed_run": {
-      "run_number": 434,
-      "run_id": 53095175758,
-      "commit": "c29b320680c7d0108e0af249a93b7a68284b127e",
+      "run_number": 472,
+      "run_id": 53112571871,
+      "commit": "9e28252a1ce0b433501b29ef2a0eff632682954a",
       "result": "success"
     },
     "cloudflare_verification": {
       "result": "success",
-      "workerd_test_files": 5,
-      "workerd_tests_passed": 16,
-      "dependency_audit": "zero High/Critical",
+      "workerd_test_files": 8,
+      "workerd_tests_passed": 25,
+      "node_unit_tests_passed": 16,
+      "dependency_audit": "zero vulnerabilities",
       "worker_typecheck": "passed",
       "worker_build": "passed",
       "wrangler_dry_run": "passed"
@@ -132,6 +136,13 @@
       "run_id": 53095181526,
       "commit": "c29b320680c7d0108e0af249a93b7a68284b127e",
       "state_at_last_read": "Cloudflare passed; iOS build passed; XCTest in progress"
+    },
+    "current_pr_head_check": {
+      "run_number": 474,
+      "run_id": 53114072642,
+      "commit": "c8d65cd09acf87a4de938379b0ddd23f821e4e51",
+      "status": "queued_at_last_read",
+      "note": "Documentation/checkpoint update only; no application, migration or test source changed."
     }
   },
   "blockers": [
@@ -151,5 +162,5 @@
     "instruction": "Do not rewrite default-branch history without explicit owner approval."
   },
   "updated_at": "2027-01-01",
-  "branch_head": "c29b320680c7d0108e0af249a93b7a68284b127e"
+  "branch_head": "c8d65cd09acf87a4de938379b0ddd23f821e4e51"
 }
