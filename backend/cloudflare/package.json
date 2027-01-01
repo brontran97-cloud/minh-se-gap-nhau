@@ -5,7 +5,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit false --outDir dist",
-    "test": "node --experimental-strip-types --test tests/cleanup-policy.test.ts tests/password-hasher.test.ts tests/rate-limit.test.ts tests/auth-version.test.ts",
+    "test": "node --experimental-strip-types --test tests/cleanup-policy.test.ts tests/password-hasher.test.ts tests/rate-limit.test.ts tests/auth-version.test.ts tests/datetime-validation.test.ts",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
