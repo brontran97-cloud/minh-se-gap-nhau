@@ -77,6 +77,8 @@ describe("Durable profile avatar cleanup", () => {
     const oldKey = "profiles/" + userId + "/old.jpg";
     const user = await seedUser(oldKey, userId);
     await env.MEDIA.put(oldKey, jpeg, { httpMetadata: { contentType: "image/jpeg" } });
+    const retainedJobId = await enqueueProfileMediaCleanup(env, oldKey, user.id);
+    expect(await processProfileMediaCleanupJob(env, retainedJobId)).toBe(true);
 
     const response = await uploadAvatar(user.token);
     expect(response.status).toBe(200);
@@ -106,6 +108,8 @@ describe("Durable profile avatar cleanup", () => {
     const avatarKey = "profiles/" + userId + "/delete.jpg";
     const user = await seedUser(avatarKey, userId);
     await env.MEDIA.put(avatarKey, jpeg, { httpMetadata: { contentType: "image/jpeg" } });
+    const retainedJobId = await enqueueProfileMediaCleanup(env, avatarKey, user.id);
+    expect(await processProfileMediaCleanupJob(env, retainedJobId)).toBe(true);
 
     const response = await SELF.fetch("https://worker.test/v1/me/avatar", {
       method: "DELETE",
