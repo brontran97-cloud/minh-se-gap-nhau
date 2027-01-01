@@ -53,6 +53,7 @@ const ACCESS_TOKEN_SECONDS = 15 * 60;
 const REFRESH_TOKEN_SECONDS = 60 * 60 * 24 * 30;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ISSUER = "minh-se-gap-nhau";
+const DUMMY_PASSWORD_HASH = "pbkdf2-sha256$600000$oVsvyNBHmjFM5WK3CPnTIg$NwqzUf_s_XIB9XSrOTJR0J0wZfA9IWaTsVlA0ZsjiRY";
 
 export class CoupleRealtimeRoom extends DurableObject<Env> {
   private serial: Promise<void> = Promise.resolve();
@@ -409,7 +410,9 @@ async function login(request: Request, env: Env): Promise<Response> {
   const user = await env.DB.prepare(
     "SELECT id,email,password_hash,email_verified_at,disabled_at FROM users WHERE email = ?"
   ).bind(email).first<{ id: string; email: string; password_hash: string | null; email_verified_at: string | null; disabled_at: string | null }>();
-  if (!user || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
+  // Perform the same current-cost KDF for unknown accounts to reduce timing-based account enumeration.
+  const verified = await verifyPassword(password, user?.password_hash ?? DUMMY_PASSWORD_HASH);
+  if (!user || !user.password_hash || !verified) {
     return json({ error: "invalid_credentials" }, 401);
   }
   if (user.disabled_at) return json({ error: "account_disabled" }, 403);
