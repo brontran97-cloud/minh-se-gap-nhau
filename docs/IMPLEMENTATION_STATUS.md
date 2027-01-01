@@ -49,10 +49,12 @@ Native SwiftUI app for exactly two partners:
 
 ## Latest CI evidence
 
-### Run #395 — run ID `53094176916`
-Commit: `f977e37329240bfd0fbbc9a4a4e5fa6e99bb7f8e`
+### Latest completed run #434 — run ID `53095175758`
+Commit: `c29b320680c7d0108e0af249a93b7a68284b127e`
 
 - Cloudflare verification: **PASSED**.
+- Workerd: **16 tests passed in 5 files**.
+- Worker bundle build and Wrangler dry-run: **PASSED**.
 - Dependency audit: **PASSED**, no High/Critical advisories.
 - Worker type-check: **PASSED**.
 - Cleanup policy and Workerd D1/R2/DO integration suite: **PASSED**; includes current migrations/tests through 0006.
@@ -60,7 +62,7 @@ Commit: `f977e37329240bfd0fbbc9a4a4e5fa6e99bb7f8e`
 - Wrangler dry-run: **PASSED**.
 - XcodeGen and WidgetKit metadata: **PASSED**.
 - iOS Simulator build: **PASSED**.
-- XCTest: **IN PROGRESS** at the last read; final result not yet verified.
+- XCTest: **40 tests, 0 failures; TEST SUCCEEDED**.
 
 ### Other confirmed runs
 
@@ -92,7 +94,7 @@ Therefore:
 
 ## P0 — Current CI
 
-Cloudflare side of run #395 passed. iOS Simulator build passed; XCTest is still awaiting final result. P0 is **VERIFYING**, not complete for the latest commit until XCTest passes.
+Cloudflare side of run #395 passed. iOS Simulator build passed; XCTest is still awaiting final result. P0 is **DONE** for source commit `c29b320680c7d0108e0af249a93b7a68284b127e` based on complete green CI #434.
 
 ## P1 — Security
 
@@ -150,4 +152,4 @@ Not implemented end-to-end:
 - Do not report unlink complete until R2 deletion is confirmed.
 - Cloudflare Rate Limiting is approximate and location-scoped, not a strict global quota.
 - Do not claim current-branch runtime behavior from older deployed Worker smoke tests.
-- A feature-branch password-hasher file was briefly created on the default branch by an omitted branch parameter and then deleted in a subsequent commit; read-back confirmed the file is absent. Add/delete commits remain in default-branch history. No merge/deploy occurred; do not rewrite history without approval.
+- Two files (`password-hasher.ts` and `datetime-validation.ts`) were briefly created on the default branch because file-create calls omitted the feature branch, then deleted. Read-back confirmed both absent; add/delete commits remain in default history. No PR merge or production deploy occurred; do not rewrite history without approval.

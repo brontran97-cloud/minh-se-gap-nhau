@@ -6,7 +6,7 @@ Review scope: native iOS app, Cloudflare backend, data lifecycle, privacy, synch
 
 ## Executive assessment
 
-The project has a coherent product proposition: a private, camera-first shared space for exactly two partners. The current branch contains the primary app screens and a Cloudflare backend implementation. Latest CI #395 passed Cloudflare verification and iOS Simulator build; XCTest was still running at the last poll. The product is not release-ready because production migration/deployment, provider setup, hosted failure injection and two-device acceptance remain incomplete.
+The project has a coherent product proposition: a private, camera-first shared space for exactly two partners. The current branch contains the primary app screens and a Cloudflare backend implementation. Latest CI #434 passed Cloudflare verification and iOS Simulator build, plus all 40 XCTest cases with 0 failures; the Worker Workerd suite passed 16 tests across 5 files. The product is not release-ready because production migration/deployment, provider setup, hosted failure injection and two-device acceptance remain incomplete.
 
 The main delivery risk is proving authentication, pairing, realtime, private media and unlink under concurrency and failure. Source hardening now adds couple-scoped media serialization, durable upload intents and retryable per-object cleanup; hosted failure-injection and two-device evidence remain outstanding.
 
@@ -23,10 +23,10 @@ The main delivery risk is proving authentication, pairing, realtime, private med
 | Reunion countdown | Shared date API and local widget snapshot | No two-device runtime test | PARTIAL |
 | Relationship milestones | Date-only shared value and calendar calculation | Unit tests exist; no two-device test | PARTIAL |
 | Camera-first Moments | AVFoundation capture, review, private upload/feed | No live R2 test | PARTIAL |
-| Moments deletion | Owner-scoped API, D1 cleanup outbox, leases/backoff and media metadata authorization | Workerd D1/R2 tests passed in #350/#375 | PARTIAL – hosted failure injection required |
+| Moments deletion | Owner-scoped API, D1 cleanup outbox, leases/backoff and media metadata authorization | Workerd D1/R2/DO lifecycle and privacy tests passed in #434 (16 tests across 5 files) | PARTIAL – hosted failure injection required |
 | Shared history | D1 history triggers and read API | No hosted verification | PARTIAL |
 | Realtime | Couple-specific Durable Object room | No reconnect/two-device test | PARTIAL |
-| Unlink and shared-data cleanup | Couple gate, serialized media operations, upload-intent recovery, R2 prefix job | Workerd lifecycle tests passed; hosted race/failure injection not run | PARTIAL – concurrency acceptance required |
+| Unlink and shared-data cleanup | Couple gate, serialized media operations, upload-intent recovery, R2 prefix job | Workerd unlink isolation test passed in #434; hosted race/failure injection not run | PARTIAL – concurrency acceptance required |
 | Widgets | WidgetKit target and App Group snapshot | Build passes; physical device not tested | PARTIAL |
 | Notifications | Preferences/product requirements exist | Not implemented end-to-end | NOT IMPLEMENTED |
 | Accessibility and camera permissions | SwiftUI semantic styles and permission handling exist | No physical-device audit | NOT ASSESSED |

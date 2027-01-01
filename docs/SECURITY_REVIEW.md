@@ -9,7 +9,7 @@ Status: **PARTIAL / NOT READY FOR PRODUCTION**
 
 ## Scope and evidence
 
-Reviewed Worker authentication and authorization, OIDC validation, password handling, D1 membership constraints, private R2 media access, rate-limit configuration, Durable Object media lifecycle and the iOS auth client. CI #395 (run ID 53094176916, commit f977e373...) passed Cloudflare verification including migrations 0001–0006 and Workerd D1/R2/DO tests. The iOS Simulator build passed; XCTest was still running at the last status read. This review is not an independent penetration test.
+Reviewed Worker authentication and authorization, OIDC validation, password handling, D1 membership constraints, private R2 media access, rate-limit configuration, Durable Object media lifecycle and the iOS auth client. CI #434 (run ID 53095175758, commit c29b320...) passed both Cloudflare verification and iOS build/test. Cloudflare Workerd passed 5 files / 16 tests; iOS XCTest passed 40 tests with 0 failures. This review is not an independent penetration test.
 
 A successful type-check/build/test does not prove deployed configuration, provider credentials, physical-device behavior or resistance to a real attacker. No production D1 migration or Worker deployment was performed in this review.
 
@@ -44,7 +44,7 @@ A successful type-check/build/test does not prove deployed configuration, provid
 
 ## Verification still required
 
-1. Poll CI #395 (run ID 53094176916) until the iOS XCTest job completes; Cloudflare verification on that exact commit has already passed.
+1. CI #434 is green for source snapshot c29b320: both Cloudflare verification and 40 iOS XCTest passed. Preserve CI as a gate on subsequent code changes.
 2. Test Cloudflare Rate Limiting behavior after an approved deployment and confirm namespaces/bindings/read-back. Do not assume the per-location approximate counter is a global quota.
 3. Run R2 deletion failure injection and confirm durable retry after a Worker/DO interruption.
 4. Run concurrent invite redemption and upload/unlink against a disposable hosted environment.

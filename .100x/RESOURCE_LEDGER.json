@@ -105,26 +105,36 @@
     "evidence": "Read-only production D1 schema/table/column/trigger inspection on 2027-01-01. There is no visible d1_migrations table; migration state is inferred from required schema artifacts."
   },
   "ci": {
-    "latest_cloudflare_verification": {
-      "run_number": 395,
-      "run_id": 53094176916,
-      "commit": "f977e37329240bfd0fbbc9a4a4e5fa6e99bb7f8e",
+    "latest_completed_run": {
+      "run_number": 434,
+      "run_id": 53095175758,
+      "commit": "c29b320680c7d0108e0af249a93b7a68284b127e",
       "result": "success"
     },
-    "latest_ios": {
-      "run_number": 395,
-      "run_id": 53094176916,
-      "result": "simulator_build_passed_xctest_in_progress_at_last_read"
+    "cloudflare_verification": {
+      "result": "success",
+      "workerd_test_files": 5,
+      "workerd_tests_passed": 16,
+      "dependency_audit": "zero High/Critical",
+      "worker_typecheck": "passed",
+      "worker_build": "passed",
+      "wrangler_dry_run": "passed"
     },
-    "earlier_full_pass": {
-      "run_number": 350,
-      "run_id": 53092147361,
-      "result": "success_on_earlier_source_snapshot"
+    "ios": {
+      "result": "success",
+      "simulator_build": "passed",
+      "xctest_total": 40,
+      "xctest_failures": 0,
+      "xctest_result": "TEST SUCCEEDED"
     },
-    "dependency_audit": "CI gate passed with zero High/Critical advisories in run #395"
+    "duplicate_same_sha_run": {
+      "run_number": 435,
+      "run_id": 53095181526,
+      "commit": "c29b320680c7d0108e0af249a93b7a68284b127e",
+      "state_at_last_read": "Cloudflare passed; iOS build passed; XCTest in progress"
+    }
   },
   "blockers": [
-    "Current iOS XCTest completion not yet read back.",
     "Two physical iPhones and two independent test accounts required for P3 acceptance.",
     "Apple Developer capability/live token verification required.",
     "Google OAuth Client ID and Client Secret required from owner.",
@@ -135,10 +145,11 @@
   ],
   "default_branch_incident": {
     "occurred": true,
-    "detail": "A file creation call omitted the feature branch argument and briefly added backend/cloudflare/src/password-hasher.ts on the default branch; a subsequent delete commit removed it.",
-    "current_readback": "File absent from default branch. The add/delete commits remain in branch history.",
+    "detail": "Two file creation calls omitted the feature branch argument: backend/cloudflare/src/password-hasher.ts and backend/cloudflare/src/datetime-validation.ts were briefly added to the default branch, then removed in subsequent commits.",
+    "current_readback": "Both files were read back as absent from the default branch. The add/delete commits remain in default-branch history.",
     "merge_or_deploy": "No PR merge or production deploy occurred as part of this incident.",
     "instruction": "Do not rewrite default-branch history without explicit owner approval."
   },
-  "updated_at": "2027-01-01"
+  "updated_at": "2027-01-01",
+  "branch_head": "c29b320680c7d0108e0af249a93b7a68284b127e"
 }

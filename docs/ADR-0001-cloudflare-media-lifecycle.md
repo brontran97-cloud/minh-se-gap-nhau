@@ -65,10 +65,10 @@ Once the Durable Object closes the couple gate, no new Moment write or delete op
 ## Verification
 
 - D1 migration 0003 adds lease and per-object cleanup tables in source.
-- CI #395 (run ID `53094176916`, commit `f977e373...`) passed Cloudflare type-check, unit tests, Workerd D1/R2/Durable Object lifecycle tests, bundle build and Wrangler dry-run.
+- CI #434 (run ID `53095175758`, commit `c29b320...`) passed Cloudflare type-check, unit tests, Workerd D1/R2/Durable Object tests (5 files / 16 tests), Worker bundle and Wrangler dry-run.
 - Workerd tests exercise R2/D1 creation/deletion, private media authorization, deleted Moment denial, upload-intent recovery and couple media gate.
 - Unit tests exercise cleanup lease/backoff, password hash migration, auth rate-limit keying and token-version logic.
-- iOS Simulator build passed in #395; XCTest was still running at the last recorded poll.
+- iOS Simulator build and all 40 XCTest passed in #434 with zero failures.
 - Production D1 read-back shows 16 tables, but `media_cleanup_jobs` is absent; remote `users.auth_version` and `sessions.auth_version` are absent; couple member reactivation trigger is absent. Migrations 0003–0006 are therefore source-only and NOT deployed.
 - Live hosted R2 failure injection, process-interruption recovery, concurrent upload/unlink and two-physical-device acceptance remain required before release.
 - Production Worker has not been updated to the current feature-branch source.

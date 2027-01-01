@@ -9,9 +9,9 @@
     {
       "task_id": "MSGN-P0-001",
       "title": "Finish current branch CI including final iOS XCTest",
-      "status": "VERIFYING",
+      "status": "DONE",
       "depends_on": [],
-      "current_evidence": "Run #395 (53094176916) Cloudflare verification passed and iOS Simulator build passed; XCTest job was cancelled when newer commits superseded the run, not failed. Run #414 (53094695527) is pending for the latest checkpoint branch head.",
+      "current_evidence": "CI #434 (run ID 53095175758) on commit c29b320680c7d0108e0af249a93b7a68284b127e completed both jobs successfully: Cloudflare verify passed (zero High/Critical advisories, Worker type-check, unit tests, 5 Workerd files / 16 tests, bundle build, Wrangler dry-run) and iOS build/test passed (40 XCTest, 0 failures).",
       "acceptance_criteria": [
         "Cloudflare verify job succeeds on current branch head",
         "iOS Simulator build succeeds on current branch head",
@@ -19,7 +19,7 @@
         "No High/Critical dependency audit findings",
         "No deployment or main-branch mutation is performed"
       ],
-      "next_action": "Poll run #414; confirm iOS XCTest final result. If cancelled again, use the exact latest SHA and a single workflow attempt, avoiding additional commits during the run."
+      "next_action": "P0 complete for source snapshot c29b320. Preserve this CI gate for every subsequent code change."
     },
     {
       "task_id": "MSGN-P1-001",
@@ -45,8 +45,8 @@
         "Hosted stale-refresh and password-reset race tests pass",
         "Independent security review or penetration test completed"
       ],
-      "next_action": "Update security review for migration 0005 and validate current CI, then schedule hosted security tests.",
-      "current_evidence": "Cloudflare verification passed on code snapshot f977e373 in run #395, including worker typecheck/build, audit and Workerd integration. Production D1 does not yet contain migrations 0004/0005, so this remains source/CI-verified, not live deployed."
+      "next_action": "Run hosted R2/auth/rate-limit failure tests in a disposable environment when credentials and hosted access are available; obtain independent security review before release.",
+      "current_evidence": "Auth/media/security source hardening passed Cloudflare CI #434 on c29b320, including PBKDF2 migration, auth_version access/refresh fencing, Workerd auth/media tests and dependency audit. Remote D1 lacks migrations 0003–0006 and production rate-limit bindings have not been verified; live Apple/Google/email tests and independent penetration testing remain."
     },
     {
       "task_id": "MSGN-P2-001",
@@ -72,8 +72,8 @@
         "Upload/unlink race and process interruption recover without orphaned media",
         "Unlink preserves personal account/avatar data while deleting all shared data"
       ],
-      "next_action": "Add invitation replay/concurrency and timezone tests; run hosted failure injection in a disposable environment.",
-      "current_evidence": "Workerd D1/R2/DO test stage passed in run #395 with migrations 0001–0006 and membership reactivation/history/media tests. Production D1 read-back confirms migrations 0003–0006 are not applied. Hosted concurrency/failure-injection remains unrun."
+      "next_action": "Run hosted R2 delete failure/retry and interrupted upload/unlink race tests against disposable Cloudflare resources; verify unlink cleanup in hosted environment.",
+      "current_evidence": "Cloudflare Workerd suite passed 5 files / 16 tests in CI #434: 5 data-integrity, 1 unlink isolation, 7 media lifecycle, 2 invitation concurrency/replay/expiry, 1 auth-version stale-token/refresh. Node unit tests passed timezone/IANA/DST, password, rate-limit and cleanup policies. Production D1 migrations 0003–0006 remain unapplied; hosted R2 failure injection/upload-unlink crash recovery remains unrun."
     },
     {
       "task_id": "MSGN-P3-001",
@@ -157,7 +157,7 @@
         "PR #2 description matches current state and remains Draft"
       ],
       "next_action": "Create a fresh checkpoint after every major milestone; on resume, reconcile live repo and CI before further writes.",
-      "current_evidence": "Created and read-back verified .100x/STATE.md, TASKS.json, RESOURCE_LEDGER.json, DECISIONS.md and EVIDENCE.md. Project continuation instructions stored in STATE.md."
+      "current_evidence": "Checkpoint files exist and have been read back. P0 complete on c29b320 / CI #434; source-vs-production migration boundary and outstanding owner blockers are recorded."
     }
   ]
 }

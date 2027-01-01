@@ -2,13 +2,13 @@
 
 - Project ID: MSGN-IOS
 - Run ID: MSGN-20270101-02
-- Status: PARTIAL / VERIFYING
+- Status: PARTIAL / CONTINUING — P0 complete; P1/P2 source verification passed; hosted and release gates remain
 - Repository: https://github.com/brontran97-cloud/minh-se-gap-nhau
 - Active branch: `feature/cloudflare-backend`
 - Base branch for PR #2: `feature/relationship-moments`
 - PR #2: https://github.com/brontran97-cloud/minh-se-gap-nhau/pull/2
 - PR state: Draft, open, unmerged
-- Latest branch head: `0999387e7a9e5424d3a6ad1fde14a60f0796d680` (checkpoint/doc commit); latest code-validation snapshot: `f977e37329240bfd0fbbc9a4a4e5fa6e99bb7f8e`
+- Latest code-validation snapshot: `c29b320680c7d0108e0af249a93b7a68284b127e` (source SHA validated by CI #434; this checkpoint batch contains documentation only)
 - Last source/doc update: 2027-01-01
 
 ## Goal
@@ -61,26 +61,30 @@ Deliver a free native SwiftUI iOS app for exactly two partners: independent acco
 
 ## Current verification
 
-### Latest run #395 — run ID `53094176916`
+### Latest completed run #434 — run ID `53095175758`
 
-Commit `f977e37329240bfd0fbbc9a4a4e5fa6e99bb7f8e`:
-- Cloudflare verification completed successfully.
-- Dependency audit completed successfully.
-- Worker type-check passed.
-- Cleanup, D1/R2/DO Workerd integration tests passed, including migrations 0001–0006 and new member reactivation/data integrity tests.
-- Worker bundle build passed.
-- Wrangler dry-run passed.
-- iOS XcodeGen and widget metadata validation passed.
-- iOS Simulator build passed.
-- XCTest job was subsequently cancelled by GitHub Actions when newer commits superseded the run; this is NOT a test failure, but it is also NOT a pass. A new run is pending for the latest checkpoint branch head.
+Validated source commit: `c29b320680c7d0108e0af249a93b7a68284b127e`.
 
-### Other relevant runs
+Cloudflare verification: **SUCCESS**
+- Dependency audit: no High/Critical advisories.
+- Worker TypeScript type-check: passed.
+- Cleanup/password/rate-limit/auth-version/timezone unit tests: passed.
+- Workerd: **5 test files, 16 tests passed**: data-integrity (5), unlink isolation (1), media lifecycle (7), invitation redemption (2), auth-version (1).
+- Worker bundle build and Wrangler dry-run: passed.
 
-- #394, run ID `53094172344`, same source commit: Cloudflare verification passed; iOS job was superseded/cancelled before final XCTest evidence.
-- #414, run ID `53094695527`, branch head `0999387e...`: pending at last read; this is the latest CI attempt and must be polled.
-- #391, run ID `53094085849`, earlier commit: Cloudflare verification passed; iOS Simulator build/test was in progress.
-- #350, run ID `53092147361`: full workflow completed successfully on an earlier security-hardening snapshot.
-- #324, run ID `53087123838`: both Cloudflare and iOS/XCTest passed on an earlier baseline.
+iOS build: **SUCCESS**
+- XcodeGen and WidgetKit metadata: passed.
+- iOS Simulator build: passed.
+- XCTest: **40 tests, 0 failures; TEST SUCCEEDED**.
+
+CI #434 closes P0 for source snapshot `c29b320...`.
+
+Run #435 (run ID `53095181526`) was also triggered for the same code SHA; Cloudflare verification and iOS Simulator build passed, and XCTest was still in progress at the last read. Run #434 already provides a complete green result for this exact source SHA.
+
+### Earlier relevant runs
+- #432/#431: superseded/cancelled after timezone module was initially placed on the wrong branch; the module was corrected on the feature branch and #434 passed.
+- #350 (run ID `53092147361`): full workflow passed on an earlier security-hardening snapshot.
+- #324 (run ID `53087123838`): baseline full workflow passed.
 
 ## Production D1 read-back — 2027-01-01
 
@@ -125,12 +129,12 @@ During this conversation an early create-file call omitted the feature branch ar
 
 ## Next actions — single write lane
 
-1. Poll CI #414 (run ID `53094695527`) until Cloudflare and iOS/XCTest jobs complete. Run #395's Cloudflare verification and iOS Simulator build passed, but XCTest was cancelled when newer commits superseded it.
+1. P0 is complete for source snapshot `c29b320...` based on green CI #434. Preserve the same regression gate for every subsequent code change.
 2. Keep all `.100x/` checkpoint files synchronized with live PR, CI and production read-back.
 3. Add invite-redeem replay/concurrency and timezone tests; add hosted failure-injection tests in a disposable environment.
 4. Prepare and execute the two-account/two-device acceptance matrix when two physical iPhones and provider setup are available.
 5. Prepare the production migration/deploy runbook and rollback; do NOT apply remote migrations or deploy without explicit owner approval.
-6. Update PR #2 description after CI #414 settles; keep it Draft/unmerged and state clearly that migrations 0003–0006 are not applied remotely.
+6. Update PR #2 description with run #434 results; keep it Draft/unmerged and state clearly that migrations 0003–0006 are not applied remotely.
 7. Continue P5 only after P4: push notifications, reminders, Universal Links, physical camera/accessibility and App Store/TestFlight readiness.
 
 ## Resume protocol

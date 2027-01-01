@@ -4,6 +4,18 @@ Last updated: 2027-01-01
 Active branch: `feature/cloudflare-backend`
 PR: #2 — Draft, open, unmerged.
 
+## Latest completed CI — Run #434
+
+- Run ID: `53095175758`
+- Validated commit: `c29b320680c7d0108e0af249a93b7a68284b127e`
+- Overall workflow: both jobs **SUCCESS**.
+- Cloudflare verification: zero High/Critical advisories; Worker type-check, Node unit tests, Worker bundle and Wrangler dry-run passed.
+- Workerd: **5 files, 16 tests passed**: data-integrity (5), unlink isolation (1), media lifecycle (7), invitation redemption (2), auth-version (1).
+- iOS: XcodeGen, WidgetKit metadata and Simulator build passed; XCTest **40 executed, 0 failures; TEST SUCCEEDED**.
+- P0 complete for this source snapshot.
+
+Run #435 (ID `53095181526`) was started for the same code SHA; Cloudflare verification and iOS Simulator build passed, with XCTest still in progress at last read. #434 already provides a complete green run for the identical source SHA.
+
 ## Latest source snapshot and CI
 
 ### Run #395
@@ -106,4 +118,4 @@ Conclusion: remote production currently has pre-hardening D1 schema. Migrations 
 
 ## Default branch incident
 
-A call that created `backend/cloudflare/src/password-hasher.ts` omitted the feature branch and briefly wrote the file to the repository default branch. It was promptly removed by a delete commit. Read-back confirmed the file is absent. The add/delete commits remain in default-branch history. No PR merge or production deployment occurred. Do not rewrite history without explicit owner approval.
+Two file-creation calls omitted the feature branch and briefly wrote `backend/cloudflare/src/password-hasher.ts` and `backend/cloudflare/src/datetime-validation.ts` to the default branch. Both were removed by subsequent delete commits and read-back confirmed absent. The add/delete commits remain in default-branch history. No PR merge or production deployment occurred. Do not rewrite history without explicit owner approval.

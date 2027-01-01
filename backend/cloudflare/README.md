@@ -80,7 +80,7 @@ See docs/SECURITY_REVIEW.md for the findings, evidence, residual risks and remai
 - Apple Sign In source is implemented; App ID capability and a live identity-token test remain release gates.
 - Google OAuth Authorization Code + PKCE source is implemented; owner-supplied Google OAuth credentials and a live callback test remain release gates.
 - Worker URL is `https://minh-se-gap-nhau-api.brontran97.workers.dev`. The workers.dev subdomain has been enabled; HTTP health and authenticated runtime flows still require independent verification.
-- Latest Cloudflare CI run #395 passed Worker type-check, unit tests, Workerd D1/R2/DO tests, bundle build and Wrangler dry-run. This verifies the feature-branch source and simulated D1 migrations, not the remote production schema or hosted integration flows.
+- Latest complete Cloudflare CI run #434 passed Worker type-check, unit tests, Workerd D1/R2/DO tests (5 files / 16 tests), bundle build and Wrangler dry-run; the same run passed iOS Simulator build and 40 XCTest with 0 failures. This verifies the feature-branch source and simulated D1 migrations, not the remote production schema or hosted integration flows.
 - Two-account/two-device synchronization, R2 media privacy and unlink/retry acceptance tests are not yet complete.
 
 
