@@ -532,8 +532,8 @@ async function exchangeGoogleOAuth(request: Request, env: Env): Promise<Response
     .bind(claimed.user_id).first<AuthUser>();
   if (!user) return json({ error: "account_disabled" }, 403);
   const refreshToken = randomToken(48);
-  await env.DB.prepare("INSERT INTO sessions (id,user_id,refresh_token_hash,created_at,expires_at) VALUES (?,?,?,?,?)")
-    .bind(crypto.randomUUID(), user.id, await sha256(refreshToken), now, new Date(Date.now() + REFRESH_TOKEN_SECONDS * 1000).toISOString()).run();
+  await env.DB.prepare("INSERT INTO sessions (id,user_id,refresh_token_hash,created_at,expires_at,auth_version) VALUES (?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(), user.id, await sha256(refreshToken), now, new Date(Date.now() + REFRESH_TOKEN_SECONDS * 1000).toISOString(), user.auth_version ?? 0).run();
   return json({
     access_token: await createAccessToken(env, user),
     refresh_token: refreshToken,
@@ -549,17 +549,27 @@ async function refreshSession(request: Request, env: Env): Promise<Response> {
   const hash = await sha256(body.refresh_token);
   const now = new Date().toISOString();
   const consumed = await env.DB.prepare(
-    "UPDATE sessions SET revoked_at=? WHERE refresh_token_hash=? AND revoked_at IS NULL AND expires_at>? RETURNING user_id"
-  ).bind(now, hash, now).first<{ user_id: string }>();
+    "UPDATE sessions SET revoked_at=? WHERE refresh_token_hash=? AND revoked_at IS NULL AND expires_at>? AND auth_version=(SELECT auth_version FROM users WHERE users.id=sessions.user_id AND disabled_at IS NULL) RETURNING user_id,auth_version"
+  ).bind(now, hash, now).first<{ user_id: string; auth_version: number }>();
   if (!consumed) return json({ error: "invalid_refresh_token" }, 401);
   const user = await env.DB.prepare("SELECT id,email,auth_version FROM users WHERE id=? AND disabled_at IS NULL")
     .bind(consumed.user_id).first<AuthUser>();
   if (!user) return json({ error: "account_disabled" }, 403);
+  if (user.auth_version !== consumed.auth_version) return json({ error: "invalid_refresh_token" }, 401);
   const nextRefresh = randomToken(48);
   const nextHash = await sha256(nextRefresh);
-  await env.DB.prepare("INSERT INTO sessions (id,user_id,refresh_token_hash,created_at,expires_at) VALUES (?,?,?,?,?)")
-    .bind(crypto.randomUUID(), user.id, nextHash, now, new Date(Date.now() + REFRESH_TOKEN_SECONDS * 1000).toISOString()).run();
-  return json({ access_token: await createAccessToken(env, user), refresh_token: nextRefresh, token_type: "Bearer", expires_in: ACCESS_TOKEN_SECONDS });
+  const inserted = await env.DB.prepare(
+    "INSERT INTO sessions (id,user_id,refresh_token_hash,created_at,expires_at,auth_version) SELECT ?,id,?,?,?,auth_version FROM users WHERE id=? AND auth_version=? AND disabled_at IS NULL"
+  ).bind(
+    crypto.randomUUID(),
+    nextHash,
+    now,
+    new Date(Date.now() + REFRESH_TOKEN_SECONDS * 1000).toISOString(),
+    user.id,
+    consumed.auth_version
+  ).run();
+  if (inserted.meta.changes !== 1) return json({ error: "invalid_refresh_token" }, 401);
+  return json({ access_token: await createAccessToken(env, { ...user, auth_version: consumed.auth_version }), refresh_token: nextRefresh, token_type: "Bearer", expires_in: ACCESS_TOKEN_SECONDS });
 }
 
 async function logout(request: Request, env: Env): Promise<Response> {
@@ -955,9 +965,10 @@ async function requireUser(request: Request, env: Env): Promise<AuthUser> {
 async function issueSession(env: Env, user: AuthUser): Promise<Response> {
   const refreshToken = randomToken(48);
   const now = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO sessions (id,user_id,refresh_token_hash,created_at,expires_at) VALUES (?,?,?,?,?)")
-    .bind(crypto.randomUUID(), user.id, await sha256(refreshToken), now, new Date(Date.now() + REFRESH_TOKEN_SECONDS * 1000).toISOString()).run();
-  return json({ access_token: await createAccessToken(env, user), refresh_token: refreshToken, token_type: "Bearer", expires_in: ACCESS_TOKEN_SECONDS, user });
+  const authVersion = user.auth_version ?? 0;
+  await env.DB.prepare("INSERT INTO sessions (id,user_id,refresh_token_hash,created_at,expires_at,auth_version) VALUES (?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(), user.id, await sha256(refreshToken), now, new Date(Date.now() + REFRESH_TOKEN_SECONDS * 1000).toISOString(), authVersion).run();
+  return json({ access_token: await createAccessToken(env, { ...user, auth_version: authVersion }), refresh_token: refreshToken, token_type: "Bearer", expires_in: ACCESS_TOKEN_SECONDS, user });
 }
 
 async function createAccessToken(env: Env, user: AuthUser): Promise<string> {
