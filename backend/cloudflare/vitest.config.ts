@@ -10,7 +10,12 @@ export default defineConfig({
       const migrations = await readD1Migrations(migrationsPath);
       return {
         wrangler: { configPath: "./wrangler.jsonc" },
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations } }
+        miniflare: {
+          bindings: {
+            TEST_MIGRATIONS: migrations,
+            JWT_SECRET: "test-only-worker-secret-not-for-production"
+          }
+        }
       };
     })
   ],
