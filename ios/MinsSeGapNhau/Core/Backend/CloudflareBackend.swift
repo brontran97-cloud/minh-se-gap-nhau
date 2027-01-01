@@ -42,7 +42,6 @@ final class CloudflareBackend: NSObject, ObservableObject, ASWebAuthenticationPr
                     self?.state = .signedOut
                 }
             } catch {
-                await apiClient.clearSession()
                 self?.state = .signedOut
             }
         }
