@@ -35,6 +35,9 @@ jobs:
       - name: Build Cloudflare Worker bundle
         run: npm run --prefix backend/cloudflare build
 
+      - name: Validate Wrangler deployment configuration
+        run: npm run --prefix backend/cloudflare deploy -- --dry-run
+
       - name: Upload Cloudflare Worker bundle
         uses: actions/upload-artifact@v4
         with:
