@@ -34,6 +34,12 @@ struct CloudflareAPIError: LocalizedError {
             return "Máy chủ chưa cấu hình dịch vụ gửi email xác minh."
         case "email_delivery_failed":
             return "Không thể gửi email. Vui lòng thử lại sau."
+        case "rate_limit_exceeded":
+            return "Bạn thao tác quá nhanh. Vui lòng đợi một chút rồi thử lại."
+        case "auth_protection_unavailable":
+            return "Hệ thống xác thực đang tạm thời không khả dụng. Vui lòng thử lại sau."
+        case "identity_provider_unavailable":
+            return "Không thể xác minh tài khoản với nhà cung cấp. Vui lòng thử lại sau."
         case "user_already_paired":
             return "Tài khoản này đã được ghép đôi."
         case "user_already_paired_or_couple_full":
