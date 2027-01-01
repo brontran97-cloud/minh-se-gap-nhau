@@ -741,7 +741,13 @@ async function uploadProfileAvatar(request: Request, env: Env, user: AuthUser): 
 async function deleteProfileAvatar(env: Env, user: AuthUser): Promise<Response> {
   const profile = await env.DB.prepare("SELECT avatar_key FROM profiles WHERE user_id=?")
     .bind(user.id).first<{ avatar_key: string | null }>();
-  if (!profile?.avatar_key) return json({ deleted: true, cleanup_complete: true });
+  if (!profile?.avatar_key) {
+    const cleanupComplete = await processProfileMediaCleanupJobs(env, 10, user.id);
+    return json(
+      { deleted: true, cleanup_complete: cleanupComplete },
+      cleanupComplete ? 200 : 202
+    );
+  }
 
   const objectKey = profile.avatar_key;
   const now = new Date().toISOString();
