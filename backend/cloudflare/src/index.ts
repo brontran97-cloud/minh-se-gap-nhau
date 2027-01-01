@@ -129,7 +129,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, url: URL
   if (path === "/v1/me/avatar" && request.method === "DELETE") return deleteProfileAvatar(env, user);
   if (path === "/v1/couples" && request.method === "POST") return createCouple(env, user);
   if (path === "/v1/couples/me" && request.method === "GET") return currentCouple(env, user);
-  if (path === "/v1/couples/me" && request.method === "DELETE") return unlinkCouple(env, user);
+  if (path === "/v1/couples/me" && request.method === "DELETE") return unlinkCouple(env, user, ctx);
   if (path === "/v1/invitations" && request.method === "POST") return createInvitation(env, user);
   if (path === "/v1/invitations/redeem" && request.method === "POST") return redeemInvitation(request, env, user);
   if (path === "/v1/reunion" && request.method === "GET") return getReunion(env, user);
@@ -646,7 +646,7 @@ async function deleteMoment(momentId: string, env: Env, user: AuthUser, ctx: Exe
   return json({ deleted: true });
 }
 
-async function unlinkCouple(env: Env, user: AuthUser): Promise<Response> {
+async function unlinkCouple(env: Env, user: AuthUser, ctx: ExecutionContext): Promise<Response> {
   const membership = await activeMembership(env, user.id);
   if (!membership) return json({ unlinked: true, cleanup_complete: true });
   const now = new Date().toISOString();
@@ -664,6 +664,10 @@ async function unlinkCouple(env: Env, user: AuthUser): Promise<Response> {
     env.DB.prepare("DELETE FROM couple_members WHERE couple_id=?").bind(membership.couple_id),
     env.DB.prepare("DELETE FROM couples WHERE id=?").bind(membership.couple_id)
   ]);
+  // Notify both devices after membership is removed so clients clear stale shared state.
+  ctx.waitUntil(publish(env, membership.couple_id, {
+    type: "couple_unlinked", coupleId: membership.couple_id, actorId: user.id, createdAt: now
+  }).catch((error) => console.error(JSON.stringify({ level: "warn", event: "unlink_realtime_publish_failed", error: String(error) }))));
   const complete = await processCleanupJob(env, jobId);
   return json({ unlinked: true, cleanup_complete: complete, cleanup_job_id: jobId }, complete ? 200 : 202);
 }
@@ -776,8 +780,22 @@ async function verifyAccessToken(env: Env, token: string): Promise<JwtClaims> {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.JWT_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
   const valid = await crypto.subtle.verify("HMAC", key, fromBase64Url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
   if (!valid) throw new Error("authentication_required");
-  const claims = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[1]))) as JwtClaims;
-  if (claims.iss !== ISSUER || claims.aud !== "minh-se-gap-nhau-ios" || claims.exp <= Math.floor(Date.now() / 1000)) throw new Error("authentication_required");
+  let header: { alg?: string; typ?: string };
+  let claims: JwtClaims;
+  try {
+    header = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[0]))) as { alg?: string; typ?: string };
+    claims = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[1]))) as JwtClaims;
+  } catch {
+    throw new Error("authentication_required");
+  }
+  const now = Math.floor(Date.now() / 1000);
+  if (header.alg !== "HS256" || header.typ !== "JWT"
+      || !validUUID(claims.sub) || typeof claims.email !== "string"
+      || claims.iss !== ISSUER || claims.aud !== "minh-se-gap-nhau-ios"
+      || !Number.isFinite(claims.iat) || claims.iat > now + 60
+      || !Number.isFinite(claims.exp) || claims.exp <= now) {
+    throw new Error("authentication_required");
+  }
   return claims;
 }
 
@@ -888,9 +906,17 @@ function isValidImageBytes(bytes: Uint8Array, contentType: string): boolean {
 }
 
 async function bodyJson<T>(request: Request): Promise<T> {
-  const length = Number(request.headers.get("Content-Length") ?? 0);
-  if (length > 16 * 1024) throw new Error("request_too_large");
-  try { return await request.json() as T; } catch { throw new Error("invalid_json"); }
+  const maximumBytes = 16 * 1024;
+  const lengthHeader = request.headers.get("Content-Length");
+  if (lengthHeader && Number(lengthHeader) > maximumBytes) throw new Error("request_too_large");
+  if (!request.body) throw new Error("invalid_json");
+  const bytes = await readLimitedBody(request, maximumBytes);
+  if (bytes === null) throw new Error("request_too_large");
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes)) as T;
+  } catch {
+    throw new Error("invalid_json");
+  }
 }
 
 function normalizeEmail(value?: string): string {
