@@ -46,6 +46,29 @@ function createHeaders(coupleId: string, userId: string): Headers {
 }
 
 describe("Couple-scoped media lifecycle", () => {
+  it("applies the durable cleanup schema and enforces idempotent object keys", async () => {
+    const columns = await env.DB.prepare("PRAGMA table_info(media_cleanup_jobs)")
+      .all<{ name: string }>();
+    const columnNames = (columns.results ?? []).map((column) => column.name);
+    expect(columnNames).toContain("lease_until");
+    expect(columnNames).toContain("next_attempt_at");
+    expect(columnNames).toContain("completed_at");
+
+    const now = new Date().toISOString();
+    const objectKey = "moments/schema-test/duplicate.jpg";
+    await env.DB.prepare(
+      "INSERT INTO media_cleanup_jobs (id,couple_id,object_key,requested_by,status,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?) ON CONFLICT(object_key) DO NOTHING"
+    ).bind(nextUUID(), "schema-test", objectKey, "schema-test-user", now, now).run();
+    await env.DB.prepare(
+      "INSERT INTO media_cleanup_jobs (id,couple_id,object_key,requested_by,status,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?) ON CONFLICT(object_key) DO NOTHING"
+    ).bind(nextUUID(), "schema-test", objectKey, "schema-test-user", now, now).run();
+
+    const duplicateCount = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM media_cleanup_jobs WHERE object_key=?"
+    ).bind(objectKey).first<{ count: number }>();
+    expect(duplicateCount?.count).toBe(1);
+  });
+
   it("writes R2 and D1 together, then deletes media through a durable cleanup job", async () => {
     const { coupleId, userId } = await seedCouple();
     const room = coupleRoom(coupleId);
