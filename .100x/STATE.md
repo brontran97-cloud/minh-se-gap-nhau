@@ -1,88 +1,123 @@
-# 100x Project State
+# 100x Project State — Mình Sẽ Gặp Nhau
 
-- Project: Mình Sẽ Gặp Nhau
 - Project ID: MSGN-IOS
-- Run ID: MSGN-20270101-01
+- Run ID: MSGN-20270101-02
 - Status: PARTIAL / VERIFYING
 - Repository: https://github.com/brontran97-cloud/minh-se-gap-nhau
-- Active branch: feature/cloudflare-backend
-- Base branch: feature/relationship-moments
-- PR #1 remains Draft and unmerged; main is unchanged.
-- Last source update: 2027-01-01
+- Active branch: `feature/cloudflare-backend`
+- Base branch for PR #2: `feature/relationship-moments`
+- PR #2: https://github.com/brontran97-cloud/minh-se-gap-nhau/pull/2
+- PR state: Draft, open, unmerged
+- Latest relevant commit: `f977e37329240bfd0fbbc9a4a4e5fa6e99bb7f8e`
+- Last source/doc update: 2027-01-01
 
-## Product goal
+## Goal
 
-A native iOS app for two partners with reunion countdown, relationship milestones, private camera-first moments, independent user profiles, secure authentication, two-person pairing and cross-device synchronization.
+Deliver a free native SwiftUI iOS app for exactly two partners: independent accounts/profiles, secure pairing, shared reunion/relationship dates and history, private camera-first Moments, realtime synchronization, and complete unlink that removes shared data and couple media while preserving personal accounts/profile avatars.
 
-## Non-negotiable constraints
+## Hard constraints
 
-- Keep source code, identifiers, filenames, comments and technical documentation in English.
-- Keep user-facing app copy in Vietnamese.
-- Preserve the camera-first Moments flow.
-- Keep local-only mode usable when backend configuration is absent.
-- Never commit provider secrets or JWT signing secrets.
-- Do not merge a PR or modify main.
-- Do not claim live sync, authentication or cleanup until runtime and two-device acceptance tests pass.
+- English source, identifiers, filenames and technical documentation; Vietnamese user-facing copy.
+- Preserve existing camera-first Moments and current agreed UX.
+- Keep local-only mode usable if Cloudflare is not configured.
+- No Premium/paywall/ads/subscriptions.
+- No provider secrets or JWT secret in source control.
+- Do not merge PR #2 or modify `main` without explicit user instruction.
+- Do not deploy Worker or apply remote D1 migrations without explicit release approval.
+- Do not claim hosted/two-device behavior from source or workerd-only tests.
+- Do not report unlink complete until R2 prefix/object cleanup is confirmed.
 
-## Implemented in the Cloudflare migration branch
+## Current architecture
 
-- [x] Created Cloudflare D1 database minh-se-gap-nhau-db with APAC location hint.
-- [x] Created private R2 bucket minh-se-gap-nhau-media with APAC location hint.
-- [x] Applied D1 migrations 0001 and 0002.
-- [x] Added D1 constraints for one active couple per user and at most two active members per couple.
-- [x] Added D1 tables for users, sessions, profiles, invitations, shared dates, histories, Moments, cleanup jobs and Google OAuth PKCE state.
-- [x] Added Workers API for email/password auth, Apple ID token validation, Google OAuth Authorization Code + PKCE, session rotation, profile, pairing, shared dates, history, Moments and private media.
-- [x] Added Durable Object WebSocket room per couple.
-- [x] Added scheduled retry of R2 cleanup jobs and expired-auth artifact pruning.
-- [x] Deployed Worker minh-se-gap-nhau-api and generated JWT_SECRET as a Cloudflare Worker secret.
-- [x] Configured five-minute cleanup Cron Trigger.
-- [x] Replaced iOS Supabase client/repositories with Cloudflare URLSession API client, Keychain refresh-token storage and Cloudflare repositories.
-- [x] Removed Supabase Swift package, configuration, old backend migrations and Supabase Edge Function.
-- [x] Added CI type-check/build artifact for the Cloudflare Worker and SQLite validation for D1 migrations.
-- [x] Updated architecture and unlink documentation.
+- iOS: SwiftUI, URLSession API client, Keychain refresh-token storage.
+- API: Cloudflare Worker `minh-se-gap-nhau-api`.
+- D1: `minh-se-gap-nhau-db`, database ID `31deb9ef-2ca3-4a4f-81fc-b19fdda56648`, APAC location hint.
+- R2: private bucket `minh-se-gap-nhau-media`.
+- Durable Object: `CoupleRealtimeRoom`, existing SQLite-backed namespace.
+- Cron: `*/5 * * * *`.
+- Worker URL: `https://minh-se-gap-nhau-api.brontran97.workers.dev`.
+- Wrangler config: `backend/cloudflare/wrangler.jsonc`.
 
-## Verification status
+## Completed / implemented in source
 
-- [x] Cloudflare Worker TypeScript type-check passed in the latest completed Cloudflare CI job before the most recent Swift initializer fix.
-- [x] Cloudflare Worker bundle build passed and artifact was produced.
-- [x] D1 migrations 0001 and 0002 were applied through the Cloudflare D1 API.
-- [ ] Latest iOS Simulator build and XCTest must be rerun after NSObject presentation-context fix.
-- [ ] Latest Worker source changes after the last artifact need a fresh type-check/build artifact before redeploy.
-- [ ] Public Worker /health runtime response has not yet been independently verified.
-- [ ] Apple Sign In requires the correct Apple App ID capability and a live token test.
-- [ ] Google OAuth requires Google Cloud OAuth Client ID and Client Secret.
-- [ ] Email/password registration and password recovery require a configured outbound email sender and verified sending domain. Cloudflare Email Service cannot send to arbitrary users on Workers Free.
-- [ ] Two real accounts and two physical devices have not been tested.
-- [ ] Unlink/R2 deletion failure and retry acceptance tests have not been run.
+- [x] Cloudflare Workers/D1/R2/Durable Objects migration on the feature branch; Supabase SDK/config/backend source removed from this branch.
+- [x] D1 migration 0001 baseline schema and 0002 Google OAuth PKCE.
+- [x] D1 unique partial index for one active couple per account and max-two active members trigger.
+- [x] D1 migration 0003 durable per-object R2 cleanup outbox, retry leases and backoff.
+- [x] D1 migration 0004 account `auth_version`.
+- [x] D1 migration 0005 session `auth_version`, to prevent stale refresh token rotation after credential change.
+- [x] D1 migration 0006 max-two-members trigger on reactivation UPDATE.
+- [x] Couple-scoped serialization, durable upload intents, DO alarm recovery, unlink media gate and R2 cleanup retry.
+- [x] Private media access tied to current, non-deleted D1 Moment rows and active membership; current avatar key and owner/partner checks for avatars.
+- [x] Auth abuse controls: route/IP and hashed identity rate limit bindings, generic registration response and fixed-cost dummy KDF for unknown accounts.
+- [x] PBKDF2-SHA256 600,000 iterations for new hashes; legacy 120,000 hashes remain verifiable and migrate on successful login.
+- [x] OIDC claim validation, Google Authorization Code + PKCE/state/nonce/exchange, bounded provider network timeouts.
+- [x] Conditional single-use email verification/reset token consumption.
+- [x] Account access-token version invalidation on password change/reset; refresh sessions store matching account version and refresh inserts are fenced by current D1 auth version.
+- [x] iOS auth copy/error handling and local sign-out after password update.
+- [x] Workerd tests for media lifecycle, private media authorization, access-token invalidation, stale refresh fencing, membership limits/reactivation, and idempotent histories.
+- [x] Dependency audit gate; previous four high advisories reduced to zero high/critical by upgrading the Cloudflare Vitest plugin and pinning patched ws 8.23.4.
+- [x] Security review and media lifecycle ADR.
 
-## Current Cloudflare resources
+## Current verification
 
-- D1 database: minh-se-gap-nhau-db (APAC)
-- R2 bucket: minh-se-gap-nhau-media (APAC)
-- Worker: minh-se-gap-nhau-api
-- Worker URL configured in iOS xcconfig: https://minh-se-gap-nhau-api.brontran97.workers.dev
-- Durable Object class: CoupleRealtimeRoom
-- Cron: */5 * * * *
+### Latest run #395 — run ID `53094176916`
 
-## Blockers / owner input needed
+Commit `f977e37329240bfd0fbbc9a4a4e5fa6e99bb7f8e`:
+- Cloudflare verification completed successfully.
+- Dependency audit completed successfully.
+- Worker type-check passed.
+- Cleanup, D1/R2/DO Workerd integration tests passed, including migrations 0001–0006 and new member reactivation/data integrity tests.
+- Worker bundle build passed.
+- Wrangler dry-run passed.
+- iOS XcodeGen and widget metadata validation passed.
+- iOS Simulator build passed.
+- XCTest was still running at last read; final result NOT YET VERIFIED.
 
-1. Google OAuth Client ID and Client Secret from the owner's Google Cloud project.
-2. A verified sending domain and email-sending setup, or approval to use a separate transactional email provider.
-3. Apple Developer App ID capability verification for bundle ID vn.brontran.minhsegapnhau.
+### Other relevant runs
 
-## Next actions
+- #394, run ID `53094172344`, same commit: Cloudflare verification passed; iOS Simulator build/test was still in progress at last read.
+- #391, run ID `53094085849`, earlier commit: Cloudflare verification passed; iOS Simulator build/test was in progress.
+- #350, run ID `53092147361`: full workflow completed successfully on an earlier security-hardening snapshot.
+- #324, run ID `53087123838`: both Cloudflare and iOS/XCTest passed on an earlier baseline.
 
-1. Run the stacked PR CI against the current Cloudflare branch; fix iOS and Worker findings.
-2. Verify the deployed Worker health endpoint and API bindings.
-3. Configure Google OAuth credentials and email delivery after owner supplies credentials/domain.
-4. Run auth, pairing, two-device realtime, Moments media and unlink/R2 cleanup acceptance tests.
-5. Remove any remaining stale Supabase references and only then close the migration PR.
+## Production state — distinguish from source/CI
 
-## Current behavior truth
+- Cloudflare resources and Worker exist.
+- workers.dev was enabled and the older deployed Worker returned HTTP 200 on `GET /health` and HTTP 401 on unauthenticated `GET /v1/me`.
+- Those smoke checks apply to the then-deployed Worker, NOT the latest source revision.
+- Remote D1 migrations 0001 and 0002 were applied previously.
+- Remote D1 migrations 0003, 0004, 0005 and 0006 have NOT been applied.
+- Latest Worker source has NOT been deployed.
+- Last verified D1 read showed no user accounts, couples or Moments.
+- No provider credentials or user secrets are stored in this checkpoint.
 
-- Cloudflare resources and Worker deployment exist, but public runtime health and end-to-end application behavior are not yet confirmed.
-- Email/password account creation is intentionally fail-closed until email delivery is configured.
-- Google OAuth code is implemented but cannot complete without owner-supplied Google credentials.
-- Apple ID token validation is implemented; live provider verification remains outstanding.
-- The iOS app has been switched to Cloudflare client/repository source, but its latest build has not yet passed after the final refactor.
-- No production-ready claim is made.
+## Release blockers / owner resources
+
+1. Apple Developer App ID capability and live Sign In token test.
+2. Owner Google OAuth Client ID and Client Secret, then live Authorization Code + PKCE callback test.
+3. Verified transactional email sender/domain and real mailbox tests; registration/reset remain fail-closed without it.
+4. Two real accounts on two physical iPhones for auth, pairing, realtime, media, logout/password reset and unlink.
+5. Explicit owner approval before applying remote migrations 0003–0006 and deploying the current Worker.
+6. Live hosted R2 failure injection and interrupted upload/unlink race recovery.
+7. Independent security review/penetration test; current security review is SELF-REVIEW ONLY.
+
+## Honest incident note
+
+During this conversation an early create-file call omitted the feature branch argument and briefly created `backend/cloudflare/src/password-hasher.ts` on the repository default branch. This was detected and followed by a delete commit; read-back confirmed the file is absent from the default branch. No PR merge or production deploy occurred. The add/delete commits remain in default-branch history. Do not rewrite history without explicit user approval.
+
+## Next actions — single write lane
+
+1. Poll run #395 until XCTest completes. If failure, inspect exact job log, fix, rerun. Do not repeat passed Cloudflare verification unnecessarily.
+2. Update `.100x/TASKS.json`, `.100x/EVIDENCE.md`, `.100x/RESOURCE_LEDGER.json`, `.100x/DECISIONS.md` and this state using read-back verified evidence.
+3. Update `docs/SECURITY_REVIEW.md` SEC-07 to include session.auth_version fencing/migration 0005; record migration 0006 and latest CI state.
+4. Update `docs/IMPLEMENTATION_STATUS.md`, `docs/SMART_PRODUCT_REVIEW.md`, `backend/cloudflare/README.md` and ADRs to migrations 0001–0006 and correct CI evidence.
+5. P2: add bounded integration tests for invite redemption replay/concurrency, time-zone parsing and full unlink data isolation where feasible.
+6. P3: prepare owner-run two-device checklist; mark BLOCKED until two devices and provider setup are available.
+7. P4: prepare migration/deploy runbook and rollback, but do NOT apply production migrations or deploy without owner approval.
+8. P5: notifications, reminders, Universal Links and physical device QA remain backlog/dependency work.
+
+## Resume protocol
+
+In a new conversation, say: **“Tiếp tục Mình Sẽ Gặp Nhau theo checkpoint 100x.”**
+First re-read this file and the other `.100x/` files; then verify current GitHub branch head, PR and Actions runs. Do not assume this checkpoint is fresher than live repo state.
