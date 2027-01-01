@@ -39,15 +39,35 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ISSUER = "minh-se-gap-nhau";
 
 export class CoupleRealtimeRoom extends DurableObject<Env> {
+  private serial: Promise<void> = Promise.resolve();
+
+  private runExclusive<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.serial.then(operation, operation);
+    this.serial = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/publish") {
       const payload = await request.json<{ type: string; coupleId: string; actorId: string; createdAt: string }>();
-      const message = JSON.stringify(payload);
-      for (const socket of this.ctx.getWebSockets()) {
-        try { socket.send(message); } catch { socket.close(1011, "delivery_failed"); }
-      }
+      this.broadcast(payload);
       return Response.json({ delivered: true });
+    }
+
+    // These internal routes are reachable only through the Worker binding, never as public routes.
+    if (request.method === "POST" && url.pathname === "/internal/moments/create") {
+      return this.runExclusive(() => this.createMoment(request));
+    }
+    if (request.method === "POST" && url.pathname.startsWith("/internal/moments/delete/")) {
+      const momentId = url.pathname.split("/").pop() ?? "";
+      return this.runExclusive(() => this.deleteMoment(momentId, request));
+    }
+    if (request.method === "POST" && url.pathname === "/internal/couple/close") {
+      return this.runExclusive(() => this.closeCouple(request));
+    }
+    if (request.method === "POST" && url.pathname === "/internal/couple/reopen") {
+      return this.runExclusive(() => this.reopenCouple(request));
     }
 
     if (request.headers.get("Upgrade") !== "websocket") {
@@ -58,6 +78,120 @@ export class CoupleRealtimeRoom extends DurableObject<Env> {
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].send(JSON.stringify({ type: "connected", at: new Date().toISOString() }));
     return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  private broadcast(payload: { type: string; coupleId: string; actorId: string; createdAt: string }): void {
+    const message = JSON.stringify(payload);
+    for (const socket of this.ctx.getWebSockets()) {
+      try { socket.send(message); } catch { socket.close(1011, "delivery_failed"); }
+    }
+  }
+
+  private async createMoment(request: Request): Promise<Response> {
+    const coupleId = request.headers.get("X-Couple-Id") ?? "";
+    const actorId = request.headers.get("X-Actor-Id") ?? "";
+    const contentType = request.headers.get("Content-Type") ?? "";
+    const caption = request.headers.get("X-Moment-Caption");
+    const placeLabel = request.headers.get("X-Moment-Place");
+    const locationShared = request.headers.get("X-Location-Shared") === "true";
+    if (!validUUID(coupleId) || !validUUID(actorId)) return json({ error: "invalid_request" }, 400);
+    if (await this.isClosed()) return json({ error: "couple_unavailable" }, 409);
+    const membership = await this.env.DB.prepare(
+      "SELECT 1 FROM couple_members WHERE couple_id=? AND user_id=? AND is_active=1"
+    ).bind(coupleId, actorId).first();
+    if (!membership) return json({ error: "couple_required" }, 409);
+    const bytes = await readLimitedBody(request, MAX_IMAGE_BYTES);
+    if (!bytes || bytes.byteLength === 0 || !isValidImageBytes(new Uint8Array(bytes), contentType)) {
+      return json({ error: "invalid_image_content" }, 415);
+    }
+    const momentId = crypto.randomUUID();
+    const key = "moments/" + coupleId + "/" + momentId + extensionFor(contentType);
+    const now = new Date().toISOString();
+    await this.env.MEDIA.put(key, bytes, {
+      httpMetadata: { contentType },
+      customMetadata: { coupleId, authorId: actorId, momentId }
+    });
+    try {
+      await this.env.DB.prepare(
+        "INSERT INTO moments (id,couple_id,author_user_id,storage_key,content_type,caption,place_label,location_shared,created_at) VALUES (?,?,?,?,?,?,?,?,?)"
+      ).bind(momentId, coupleId, actorId, key, contentType, caption, locationShared ? placeLabel : null, locationShared ? 1 : 0, now).run();
+    } catch (error) {
+      await enqueueMediaCleanup(this.env, key, coupleId, actorId);
+      throw error;
+    }
+    this.broadcast({ type: "moment_created", coupleId, actorId, createdAt: now });
+    return json({
+      id: momentId, author_user_id: actorId, storage_key: key, caption,
+      place_label: locationShared ? placeLabel : null, location_shared: locationShared, created_at: now
+    }, 201);
+  }
+
+  private async deleteMoment(momentId: string, request: Request): Promise<Response> {
+    const coupleId = request.headers.get("X-Couple-Id") ?? "";
+    const actorId = request.headers.get("X-Actor-Id") ?? "";
+    if (!validUUID(momentId) || !validUUID(coupleId) || !validUUID(actorId)) return json({ error: "invalid_request" }, 400);
+    if (await this.isClosed()) return json({ error: "couple_unavailable" }, 409);
+    const membership = await this.env.DB.prepare(
+      "SELECT 1 FROM couple_members WHERE couple_id=? AND user_id=? AND is_active=1"
+    ).bind(coupleId, actorId).first();
+    if (!membership) return json({ error: "couple_required" }, 409);
+    const moment = await this.env.DB.prepare(
+      "SELECT storage_key FROM moments WHERE id=? AND couple_id=? AND author_user_id=? AND deleted_at IS NULL"
+    ).bind(momentId, coupleId, actorId).first<{ storage_key: string }>();
+    if (!moment) return json({ error: "moment_not_found" }, 404);
+    const now = new Date().toISOString();
+    const jobId = crypto.randomUUID();
+    await this.env.DB.batch([
+      this.env.DB.prepare("UPDATE moments SET deleted_at=? WHERE id=? AND couple_id=? AND author_user_id=? AND deleted_at IS NULL")
+        .bind(now, momentId, coupleId, actorId),
+      this.env.DB.prepare("INSERT INTO media_cleanup_jobs (id,couple_id,object_key,requested_by,status,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?)")
+        .bind(jobId, coupleId, moment.storage_key, actorId, now, now)
+    ]);
+    const complete = await processMediaCleanupJob(this.env, jobId);
+    this.broadcast({ type: "moment_deleted", coupleId, actorId, createdAt: now });
+    return json({ deleted: true, media_cleanup_complete: complete, cleanup_job_id: jobId }, complete ? 200 : 202);
+  }
+
+  private async closeCouple(request: Request): Promise<Response> {
+    const coupleId = request.headers.get("X-Couple-Id") ?? "";
+    const actorId = request.headers.get("X-Actor-Id") ?? "";
+    if (!validUUID(coupleId) || !validUUID(actorId)) return json({ error: "invalid_request" }, 400);
+    const membership = await this.env.DB.prepare(
+      "SELECT 1 FROM couple_members WHERE couple_id=? AND user_id=? AND is_active=1"
+    ).bind(coupleId, actorId).first();
+    if (!membership) return json({ error: "couple_required" }, 409);
+    await this.ctx.storage.put("closed", true);
+    await this.ctx.storage.put("closed_at", Date.now());
+    return json({ closed: true });
+  }
+
+  private async reopenCouple(request: Request): Promise<Response> {
+    const coupleId = request.headers.get("X-Couple-Id") ?? "";
+    if (!validUUID(coupleId)) return json({ error: "invalid_request" }, 400);
+    const active = await this.env.DB.prepare(
+      "SELECT 1 FROM couple_members WHERE couple_id=? AND is_active=1 LIMIT 1"
+    ).bind(coupleId).first();
+    if (active) {
+      await this.ctx.storage.delete("closed");
+      await this.ctx.storage.delete("closed_at");
+    }
+    return json({ reopened: Boolean(active) });
+  }
+
+  private async isClosed(): Promise<boolean> {
+    if (!(await this.ctx.storage.get<boolean>("closed"))) return false;
+    const closedAt = await this.ctx.storage.get<number>("closed_at") ?? Date.now();
+    if (Date.now() - closedAt < 60_000) return true;
+    // Recover a stale close gate only if the unlink transaction never removed membership.
+    const active = await this.env.DB.prepare(
+      "SELECT 1 FROM couple_members WHERE is_active=1 AND couple_id=(SELECT couple_id FROM couples WHERE id=?) LIMIT 1"
+    ).bind(this.ctx.id.toString()).first();
+    if (active) {
+      await this.ctx.storage.delete("closed");
+      await this.ctx.storage.delete("closed_at");
+      return false;
+    }
+    return true;
   }
 
   webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {
@@ -577,7 +711,7 @@ async function getHistory(env: Env, user: AuthUser): Promise<Response> {
   return json({ history: items.slice(0, 100) });
 }
 
-async function createMoment(request: Request, env: Env, user: AuthUser, ctx: ExecutionContext): Promise<Response> {
+async function createMoment(request: Request, env: Env, user: AuthUser, _ctx: ExecutionContext): Promise<Response> {
   const membership = await activeMembership(env, user.id);
   if (!membership) return json({ error: "couple_required" }, 409);
   const contentType = request.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() ?? "";
@@ -587,24 +721,16 @@ async function createMoment(request: Request, env: Env, user: AuthUser, ctx: Exe
   const bytes = await readLimitedBody(request, MAX_IMAGE_BYTES);
   if (!bytes || bytes.byteLength === 0) return json({ error: "image_too_large_or_empty" }, 413);
   if (!isValidImageBytes(new Uint8Array(bytes), contentType)) return json({ error: "invalid_image_content" }, 415);
-  const caption = request.headers.get("X-Moment-Caption")?.slice(0, 500) ?? null;
-  const placeLabel = request.headers.get("X-Moment-Place")?.slice(0, 180) ?? null;
-  const locationShared = request.headers.get("X-Location-Shared") === "true";
-  const momentId = crypto.randomUUID();
-  const key = "moments/" + membership.couple_id + "/" + momentId + extensionFor(contentType);
-  const now = new Date().toISOString();
-
-  await env.MEDIA.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { coupleId: membership.couple_id, authorId: user.id } });
-  try {
-    await env.DB.prepare(
-      "INSERT INTO moments (id,couple_id,author_user_id,storage_key,content_type,caption,place_label,location_shared,created_at) VALUES (?,?,?,?,?,?,?,?,?)"
-    ).bind(momentId, membership.couple_id, user.id, key, contentType, caption, locationShared ? placeLabel : null, locationShared ? 1 : 0, now).run();
-  } catch (error) {
-    await env.MEDIA.delete(key);
-    throw error;
-  }
-  ctx.waitUntil(publish(env, membership.couple_id, { type: "moment_created", coupleId: membership.couple_id, actorId: user.id, createdAt: now }));
-  return json({ id: momentId, author_user_id: user.id, storage_key: key, caption, place_label: locationShared ? placeLabel : null, location_shared: locationShared, created_at: now }, 201);
+  const headers = new Headers({
+    "Content-Type": contentType,
+    "X-Couple-Id": membership.couple_id,
+    "X-Actor-Id": user.id,
+    "X-Moment-Caption": request.headers.get("X-Moment-Caption")?.slice(0, 500) ?? "",
+    "X-Moment-Place": request.headers.get("X-Moment-Place")?.slice(0, 180) ?? "",
+    "X-Location-Shared": request.headers.get("X-Location-Shared") === "true" ? "true" : "false"
+  });
+  const stub = env.REALTIME.getByName(membership.couple_id);
+  return stub.fetch("https://couple.internal/internal/moments/create", { method: "POST", headers, body: bytes });
 }
 
 async function getMoments(env: Env, user: AuthUser): Promise<Response> {
@@ -633,38 +759,46 @@ async function readMedia(key: string, env: Env, user: AuthUser): Promise<Respons
   return new Response(object.body, { headers });
 }
 
-async function deleteMoment(momentId: string, env: Env, user: AuthUser, ctx: ExecutionContext): Promise<Response> {
+async function deleteMoment(momentId: string, env: Env, user: AuthUser, _ctx: ExecutionContext): Promise<Response> {
   const membership = await activeMembership(env, user.id);
   if (!membership) return json({ error: "couple_required" }, 409);
-  const moment = await env.DB.prepare("SELECT storage_key FROM moments WHERE id=? AND couple_id=? AND author_user_id=? AND deleted_at IS NULL")
-    .bind(momentId, membership.couple_id, user.id).first<{ storage_key: string }>();
-  if (!moment) return json({ error: "moment_not_found" }, 404);
-  await env.DB.prepare("UPDATE moments SET deleted_at=? WHERE id=? AND couple_id=?")
-    .bind(new Date().toISOString(), momentId, membership.couple_id).run();
-  ctx.waitUntil(env.MEDIA.delete(moment.storage_key));
-  ctx.waitUntil(publish(env, membership.couple_id, { type: "moment_deleted", coupleId: membership.couple_id, actorId: user.id, createdAt: new Date().toISOString() }));
-  return json({ deleted: true });
+  const stub = env.REALTIME.getByName(membership.couple_id);
+  return stub.fetch("https://couple.internal/internal/moments/delete/" + encodeURIComponent(momentId), {
+    method: "POST",
+    headers: { "X-Couple-Id": membership.couple_id, "X-Actor-Id": user.id }
+  });
 }
 
 async function unlinkCouple(env: Env, user: AuthUser, ctx: ExecutionContext): Promise<Response> {
   const membership = await activeMembership(env, user.id);
   if (!membership) return json({ unlinked: true, cleanup_complete: true });
+  const stub = env.REALTIME.getByName(membership.couple_id);
+  const internalHeaders = { "X-Couple-Id": membership.couple_id, "X-Actor-Id": user.id };
+  const closed = await stub.fetch("https://couple.internal/internal/couple/close", { method: "POST", headers: internalHeaders });
+  if (!closed.ok) return json({ error: "couple_close_failed" }, 503);
+
   const now = new Date().toISOString();
   const jobId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO cleanup_jobs (id,couple_id,requested_by,status,created_at,updated_at) VALUES (?,?,?,'pending',?,?)")
-      .bind(jobId, membership.couple_id, user.id, now, now),
-    env.DB.prepare("DELETE FROM invitations WHERE couple_id=?").bind(membership.couple_id),
-    env.DB.prepare("DELETE FROM moments WHERE couple_id=?").bind(membership.couple_id),
-    env.DB.prepare("DELETE FROM reunion_history WHERE couple_id=?").bind(membership.couple_id),
-    env.DB.prepare("DELETE FROM reunion_plans WHERE couple_id=?").bind(membership.couple_id),
-    env.DB.prepare("DELETE FROM relationship_history WHERE couple_id=?").bind(membership.couple_id),
-    env.DB.prepare("DELETE FROM relationship_profiles WHERE couple_id=?").bind(membership.couple_id),
-    env.DB.prepare("DELETE FROM audit_events WHERE couple_id=?").bind(membership.couple_id),
-    env.DB.prepare("DELETE FROM couple_members WHERE couple_id=?").bind(membership.couple_id),
-    env.DB.prepare("DELETE FROM couples WHERE id=?").bind(membership.couple_id)
-  ]);
-  // Notify both devices after membership is removed so clients clear stale shared state.
+  try {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO cleanup_jobs (id,couple_id,requested_by,status,created_at,updated_at) VALUES (?,?,?,'pending',?,?)")
+        .bind(jobId, membership.couple_id, user.id, now, now),
+      env.DB.prepare("DELETE FROM invitations WHERE couple_id=?").bind(membership.couple_id),
+      env.DB.prepare("DELETE FROM moments WHERE couple_id=?").bind(membership.couple_id),
+      env.DB.prepare("DELETE FROM reunion_history WHERE couple_id=?").bind(membership.couple_id),
+      env.DB.prepare("DELETE FROM reunion_plans WHERE couple_id=?").bind(membership.couple_id),
+      env.DB.prepare("DELETE FROM relationship_history WHERE couple_id=?").bind(membership.couple_id),
+      env.DB.prepare("DELETE FROM relationship_profiles WHERE couple_id=?").bind(membership.couple_id),
+      env.DB.prepare("DELETE FROM audit_events WHERE couple_id=?").bind(membership.couple_id),
+      env.DB.prepare("DELETE FROM couple_members WHERE couple_id=?").bind(membership.couple_id),
+      env.DB.prepare("DELETE FROM couples WHERE id=?").bind(membership.couple_id)
+    ]);
+  } catch (error) {
+    await stub.fetch("https://couple.internal/internal/couple/reopen", { method: "POST", headers: internalHeaders }).catch(() => undefined);
+    throw error;
+  }
+
+  // Both connected devices are invalidated after the membership transaction commits.
   ctx.waitUntil(publish(env, membership.couple_id, {
     type: "couple_unlinked", coupleId: membership.couple_id, actorId: user.id, createdAt: now
   }).catch((error) => console.error(JSON.stringify({ level: "warn", event: "unlink_realtime_publish_failed", error: String(error) }))));
@@ -692,18 +826,61 @@ async function pruneExpiredAuthData(env: Env): Promise<void> {
 }
 
 async function processCleanupJobs(env: Env, limit: number): Promise<void> {
-  const jobs = await env.DB.prepare("SELECT id FROM cleanup_jobs WHERE status<>'completed' ORDER BY updated_at LIMIT ?")
-    .bind(limit).all<{ id: string }>();
-  for (const job of jobs.results ?? []) await processCleanupJob(env, job.id);
+  const [coupleJobs, mediaJobs] = await Promise.all([
+    env.DB.prepare("SELECT id FROM cleanup_jobs WHERE status<>'completed' ORDER BY updated_at LIMIT ?")
+      .bind(limit).all<{ id: string }>(),
+    env.DB.prepare("SELECT id FROM media_cleanup_jobs WHERE status<>'completed' ORDER BY updated_at LIMIT ?")
+      .bind(limit).all<{ id: string }>()
+  ]);
+  for (const job of coupleJobs.results ?? []) await processCleanupJob(env, job.id);
+  for (const job of mediaJobs.results ?? []) await processMediaCleanupJob(env, job.id);
+}
+
+async function enqueueMediaCleanup(env: Env, objectKey: string, coupleId: string, requestedBy: string): Promise<string> {
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO media_cleanup_jobs (id,couple_id,object_key,requested_by,status,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?) ON CONFLICT(object_key) DO NOTHING"
+  ).bind(id, coupleId, objectKey, requestedBy, now, now).run();
+  return id;
+}
+
+async function processMediaCleanupJob(env: Env, jobId: string): Promise<boolean> {
+  const now = new Date().toISOString();
+  const leaseUntil = new Date(Date.now() + 2 * 60 * 1000).toISOString();
+  const job = await env.DB.prepare(
+    "UPDATE media_cleanup_jobs SET status='processing',attempts=attempts+1,updated_at=?,lease_until=? WHERE id=? AND (status='pending' OR (status='processing' AND lease_until<?)) RETURNING object_key"
+  ).bind(now, leaseUntil, jobId, now).first<{ object_key: string }>();
+  if (!job) {
+    const existing = await env.DB.prepare("SELECT status FROM media_cleanup_jobs WHERE id=?").bind(jobId).first<{ status: string }>();
+    return existing?.status === "completed";
+  }
+  try {
+    await env.MEDIA.delete(job.object_key);
+    const completedAt = new Date().toISOString();
+    await env.DB.prepare(
+      "UPDATE media_cleanup_jobs SET status='completed',completed_at=?,updated_at=?,lease_until=NULL,last_error=NULL WHERE id=?"
+    ).bind(completedAt, completedAt, jobId).run();
+    return true;
+  } catch (error) {
+    const retryAt = new Date(Date.now() + Math.min(60 * 60 * 1000, 1000 * 2 ** Math.min(10, 1))).toISOString();
+    await env.DB.prepare(
+      "UPDATE media_cleanup_jobs SET status='pending',updated_at=?,lease_until=NULL,next_attempt_at=?,last_error=? WHERE id=?"
+    ).bind(new Date().toISOString(), retryAt, String(error).slice(0, 500), jobId).run();
+    return false;
+  }
 }
 
 async function processCleanupJob(env: Env, jobId: string): Promise<boolean> {
-  const job = await env.DB.prepare("SELECT id,couple_id FROM cleanup_jobs WHERE id=? AND status<>'completed'")
-    .bind(jobId).first<{ id: string; couple_id: string }>();
-  if (!job) return true;
   const now = new Date().toISOString();
-  await env.DB.prepare("UPDATE cleanup_jobs SET status='processing',attempts=attempts+1,updated_at=? WHERE id=?")
-    .bind(now, jobId).run();
+  const leaseUntil = new Date(Date.now() + 2 * 60 * 1000).toISOString();
+  const job = await env.DB.prepare(
+    "UPDATE cleanup_jobs SET status='processing',attempts=attempts+1,updated_at=?,lease_until=? WHERE id=? AND (status='pending' OR (status='processing' AND lease_until<?)) RETURNING id,couple_id"
+  ).bind(now, leaseUntil, jobId, now).first<{ id: string; couple_id: string }>();
+  if (!job) {
+    const existing = await env.DB.prepare("SELECT status FROM cleanup_jobs WHERE id=?").bind(jobId).first<{ status: string }>();
+    return existing?.status === "completed";
+  }
   try {
     let cursor: string | undefined;
     do {
@@ -711,11 +888,16 @@ async function processCleanupJob(env: Env, jobId: string): Promise<boolean> {
       if (page.objects.length) await env.MEDIA.delete(page.objects.map((item) => item.key));
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
-    await env.DB.prepare("UPDATE cleanup_jobs SET status='completed',completed_at=?,updated_at=?,last_error=NULL WHERE id=?")
-      .bind(new Date().toISOString(), new Date().toISOString(), jobId).run();
+    const completedAt = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE cleanup_jobs SET status='completed',completed_at=?,updated_at=?,last_error=NULL,lease_until=NULL WHERE id=?")
+        .bind(completedAt, completedAt, jobId),
+      env.DB.prepare("UPDATE media_cleanup_jobs SET status='completed',completed_at=?,updated_at=?,lease_until=NULL,last_error=NULL WHERE couple_id=? AND status<>'completed'")
+        .bind(completedAt, completedAt, job.couple_id)
+    ]);
     return true;
   } catch (error) {
-    await env.DB.prepare("UPDATE cleanup_jobs SET status='pending',updated_at=?,last_error=? WHERE id=?")
+    await env.DB.prepare("UPDATE cleanup_jobs SET status='pending',updated_at=?,lease_until=NULL,last_error=? WHERE id=?")
       .bind(new Date().toISOString(), String(error).slice(0, 500), jobId).run();
     return false;
   }
