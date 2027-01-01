@@ -57,6 +57,24 @@ describe("Couple membership invariants", () => {
       "INSERT INTO couple_members (couple_id,user_id,joined_at,is_active) VALUES (?,?,?,1)"
     ).bind(coupleId, thirdId, now).run()).rejects.toThrow(/couple_already_has_two_members/);
   });
+
+  it("prevents an inactive member from reactivating into a full couple", async () => {
+    const ownerId = await createUser();
+    const coupleId = await createCouple(ownerId);
+    const partnerId = await createUser();
+    const thirdId = await createUser();
+    const now = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO couple_members (couple_id,user_id,joined_at,is_active) VALUES (?,?,?,1)")
+        .bind(coupleId, partnerId, now),
+      env.DB.prepare("INSERT INTO couple_members (couple_id,user_id,joined_at,is_active) VALUES (?,?,?,0)")
+        .bind(coupleId, thirdId, now)
+    ]);
+
+    await expect(env.DB.prepare(
+      "UPDATE couple_members SET is_active=1 WHERE couple_id=? AND user_id=?"
+    ).bind(coupleId, thirdId).run()).rejects.toThrow(/couple_already_has_two_members/);
+  });
 });
 
 describe("Shared history idempotency", () => {
