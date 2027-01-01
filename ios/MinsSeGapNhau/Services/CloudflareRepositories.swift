@@ -4,6 +4,52 @@ import UIKit
 struct CoupleMembership: Equatable, Sendable {
     let coupleID: UUID
     let memberCount: Int
+    let members: [CoupleMemberProfile]
+
+    init(coupleID: UUID, memberCount: Int, members: [CoupleMemberProfile] = []) {
+        self.coupleID = coupleID
+        self.memberCount = memberCount
+        self.members = members
+    }
+}
+
+struct CoupleMemberProfile: Codable, Equatable, Sendable, Identifiable {
+    let userID: UUID
+    let displayName: String
+    let location: ProfileLocation?
+    var id: UUID { userID }
+
+    enum CodingKeys: String, CodingKey {
+        case userID = "user_id"
+        case displayName = "display_name"
+        case location
+    }
+}
+
+struct ProfileLocation: Codable, Equatable, Sendable {
+    let city: String
+    let region: String?
+    let country: String
+    let countryCode: String
+    let latitude: Double
+    let longitude: Double
+    let timeZoneID: String
+    let updatedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case city, region, country, latitude, longitude
+        case countryCode = "country_code"
+        case timeZoneID = "time_zone_id"
+        case updatedAt = "updated_at"
+    }
+
+    var displayName: String {
+        [city, region, country].compactMap { value -> String? in
+            guard let value else { return nil }
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }.joined(separator: ", ")
+    }
 }
 
 struct PairingInvitation: Equatable, Sendable {
@@ -24,7 +70,7 @@ final class CloudflarePairingRepository {
     func currentMembership() async throws -> CoupleMembership? {
         let response: MembershipResponse = try await client.get("/v1/couples/me")
         guard let membership = response.membership else { return nil }
-        return CoupleMembership(coupleID: membership.coupleID, memberCount: membership.memberCount)
+        return CoupleMembership(coupleID: membership.coupleID, memberCount: membership.memberCount, members: membership.members ?? [])
     }
 
     func createCouple() async throws -> UUID {
@@ -66,11 +112,13 @@ struct RemoteProfile: Codable, Sendable {
     let userId: UUID
     let displayName: String
     let avatarStorageKey: String?
+    let location: ProfileLocation?
 
     enum CodingKeys: String, CodingKey {
         case userId = "user_id"
         case displayName = "display_name"
         case avatarStorageKey = "avatar_key"
+        case location
     }
 }
 
@@ -103,6 +151,27 @@ final class CloudflareProfileRepository {
         } else if removeAvatar {
             let _: DeletedResponse = try await client.delete("/v1/me/avatar")
         }
+        guard let profile = try await fetchCurrentProfile() else {
+            throw ProfileRepositoryError.remoteProfileMissing
+        }
+        return profile
+    }
+
+    func saveLocation(_ location: ProfileLocation) async throws -> RemoteProfile {
+        let request = ProfileLocationRequest(
+            city: location.city, region: location.region, country: location.country,
+            countryCode: location.countryCode, latitude: location.latitude,
+            longitude: location.longitude, timeZoneID: location.timeZoneID
+        )
+        let _: ProfileResponse = try await client.put("/v1/me/location", body: request)
+        guard let profile = try await fetchCurrentProfile() else {
+            throw ProfileRepositoryError.remoteProfileMissing
+        }
+        return profile
+    }
+
+    func clearLocation() async throws -> RemoteProfile {
+        let _: ProfileResponse = try await client.delete("/v1/me/location")
         guard let profile = try await fetchCurrentProfile() else {
             throw ProfileRepositoryError.remoteProfileMissing
         }
@@ -366,7 +435,12 @@ private struct MembershipResponse: Decodable { let membership: Membership? }
 private struct Membership: Decodable {
     let coupleID: UUID
     let memberCount: Int
-    enum CodingKeys: String, CodingKey { case coupleID = "couple_id"; case memberCount = "member_count" }
+    let members: [CoupleMemberProfile]?
+    enum CodingKeys: String, CodingKey {
+        case coupleID = "couple_id"
+        case memberCount = "member_count"
+        case members
+    }
 }
 private struct CoupleResponse: Decodable {
     let coupleID: UUID
@@ -387,6 +461,20 @@ private struct ProfileResponse: Decodable { let profile: RemoteProfile? }
 private struct ProfileUpdateRequest: Encodable {
     let displayName: String
     enum CodingKeys: String, CodingKey { case displayName = "display_name" }
+}
+private struct ProfileLocationRequest: Encodable {
+    let city: String
+    let region: String?
+    let country: String
+    let countryCode: String
+    let latitude: Double
+    let longitude: Double
+    let timeZoneID: String
+    enum CodingKeys: String, CodingKey {
+        case city, region, country, latitude, longitude
+        case countryCode = "country_code"
+        case timeZoneID = "time_zone_id"
+    }
 }
 private struct AvatarResponse: Decodable { let avatarKey: String; enum CodingKeys: String, CodingKey { case avatarKey = "avatar_key" } }
 private struct DeletedResponse: Decodable { let deleted: Bool }
