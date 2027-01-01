@@ -17,6 +17,10 @@ struct ProfileView: View {
     @State private var hasRemoteProfileRecord = false
     @State private var syncStatus = "Hồ sơ đang được lưu trên iPhone này."
     @State private var saveError: String?
+    @State private var profileLocation: ProfileLocation?
+    @State private var isLocationEditorPresented = false
+    @State private var isLocationSaving = false
+    @State private var locationError: String?
 
     private var visibleName: String {
         LocalProfileStorage.normalizedDisplayName(displayName) ?? "Tên của bạn"
@@ -75,6 +79,8 @@ struct ProfileView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 8)
+
+                    locationCard
 
                     if case .signedIn = backend.state {
                         Button(role: .destructive) {
@@ -170,6 +176,11 @@ struct ProfileView: View {
             }
             .sheet(isPresented: $isEditorPresented) {
                 profileEditor
+            }
+            .sheet(isPresented: $isLocationEditorPresented) {
+                ProfileLocationEditor(initialLocation: profileLocation) { selectedLocation in
+                    Task { await saveProfileLocation(selectedLocation) }
+                }
             }
         }
     }
@@ -289,6 +300,7 @@ struct ProfileView: View {
         let key = LocalProfileStorage.displayNameKey(for: backend.currentUserID)
         displayName = UserDefaults.standard.string(forKey: key) ?? ""
         avatarImage = LocalProfileStorage.loadAvatar(for: backend.currentUserID)
+        profileLocation = nil
         hasRemoteProfileRecord = false
         saveError = nil
     }
@@ -314,6 +326,7 @@ struct ProfileView: View {
             }
 
             hasRemoteProfileRecord = true
+            profileLocation = remoteProfile.location
             displayName = remoteProfile.displayName
             UserDefaults.standard.set(remoteProfile.displayName, forKey: LocalProfileStorage.displayNameKey(for: backend.currentUserID))
 
@@ -415,6 +428,97 @@ struct ProfileView: View {
             didChangeAvatar = false
         } catch {
             saveError = error.localizedDescription
+        }
+    }
+
+    private var locationCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Nơi bạn đang ở", systemImage: "location.circle")
+                .font(AppTypography.cardTitle).foregroundStyle(AppTheme.charcoal)
+            if let profileLocation {
+                Text(profileLocation.displayName)
+                    .font(AppTypography.secondary.weight(.semibold)).foregroundStyle(AppTheme.charcoal)
+                HStack(spacing: 6) {
+                    Image(systemName: "clock")
+                    Text("\(profileLocation.timeZoneID) · \(ProfileLocationMetrics.utcOffset(for: profileLocation.timeZoneID, at: .now))")
+                }
+                .font(AppTypography.caption).foregroundStyle(AppTheme.muted)
+                if let updatedAt = profileLocation.updatedAt,
+                   let date = SharedSpaceDateCodec.parseTimestamp(updatedAt) {
+                    Text("Cập nhật lần cuối: \(date.formatted(date: .abbreviated, time: .shortened))")
+                        .font(AppTypography.caption).foregroundStyle(AppTheme.muted)
+                }
+            } else {
+                Text("Chưa thêm thành phố và quốc gia. Khi ghép đôi, người ấy có thể thấy địa điểm và múi giờ bạn chia sẻ.")
+                    .font(AppTypography.secondary).foregroundStyle(AppTheme.muted)
+            }
+            Button {
+                locationError = nil
+                isLocationEditorPresented = true
+            } label: {
+                Label(profileLocation == nil ? "Thêm vị trí" : "Cập nhật vị trí", systemImage: "map")
+                    .font(AppTypography.secondary.weight(.semibold)).foregroundStyle(AppTheme.burgundy)
+            }
+            .disabled(remoteRepository == nil || isLocationSaving)
+            if profileLocation != nil {
+                Button(role: .destructive) {
+                    Task { await clearProfileLocation() }
+                } label: {
+                    Label("Gỡ vị trí đã chia sẻ", systemImage: "location.slash")
+                        .font(AppTypography.caption.weight(.medium))
+                }
+                .disabled(remoteRepository == nil || isLocationSaving)
+            }
+            if remoteRepository == nil {
+                Text("Cần đăng nhập và kết nối Cloudflare để chia sẻ vị trí với người thương.")
+                    .font(AppTypography.caption).foregroundStyle(AppTheme.muted)
+            }
+            if isLocationSaving {
+                ProgressView("Đang cập nhật vị trí…")
+                    .font(AppTypography.caption).tint(AppTheme.burgundy)
+            }
+            if let locationError {
+                Text(locationError).font(AppTypography.caption).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.paper, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(AppTheme.border, lineWidth: 0.8)
+        }
+    }
+
+    @MainActor
+    private func saveProfileLocation(_ location: ProfileLocation) async {
+        guard let repository = remoteRepository else {
+            locationError = "Cần đăng nhập và kết nối máy chủ để chia sẻ vị trí."
+            return
+        }
+        isLocationSaving = true
+        locationError = nil
+        defer { isLocationSaving = false }
+        do {
+            let saved = try await repository.saveLocation(location)
+            profileLocation = saved.location
+            syncStatus = "Vị trí đã được cập nhật và chia sẻ với người thương khi hai bạn ghép đôi."
+        } catch {
+            locationError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func clearProfileLocation() async {
+        guard let repository = remoteRepository else { return }
+        isLocationSaving = true
+        locationError = nil
+        defer { isLocationSaving = false }
+        do {
+            let saved = try await repository.clearLocation()
+            profileLocation = saved.location
+            syncStatus = "Đã gỡ vị trí khỏi hồ sơ."
+        } catch {
+            locationError = error.localizedDescription
         }
     }
 

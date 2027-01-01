@@ -13,6 +13,7 @@ struct PairingView: View {
     @State private var errorMessage: String?
     @State private var statusMessage: String?
     @State private var cleanupNeedsRetry = false
+    @State private var realtimeSubscription: SharedRealtimeSubscription?
 
     private var repository: CloudflarePairingRepository? {
         backend.client.map { CloudflarePairingRepository(client: $0) }
@@ -77,6 +78,12 @@ struct PairingView: View {
         .task {
             inviteToken = linkRouter.pendingInvitationToken ?? inviteToken
             await refreshMembership()
+        }
+        .onDisappear {
+            Task {
+                await realtimeSubscription?.cancel()
+                realtimeSubscription = nil
+            }
         }
         .confirmationDialog(
             "Huỷ liên kết với người thương?",
@@ -190,6 +197,10 @@ struct PairingView: View {
                     .font(AppTypography.secondary)
                     .foregroundStyle(AppTheme.muted)
                     .multilineTextAlignment(.center)
+                if membership.members.count == 2 {
+                    CoupleLocationCard(members: membership.members, currentUserID: backend.currentUserID)
+                }
+
                 Button(role: .destructive) {
                     isUnlinkConfirmationPresented = true
                 } label: {
@@ -277,9 +288,26 @@ struct PairingView: View {
             if membership?.memberCount != 1 { invitation = nil }
             if membership == nil {
                 cleanupNeedsRetry = !(await repository.processPendingCleanup())
+                await realtimeSubscription?.cancel()
+                realtimeSubscription = nil
+            } else if membership?.memberCount == 2 {
+                await startLocationRealtimeUpdates()
             }
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func startLocationRealtimeUpdates() async {
+        guard realtimeSubscription == nil, let membership, let client = backend.client else { return }
+        let sharedRepository = CloudflareSharedSpaceRepository(client: client)
+        do {
+            realtimeSubscription = try await sharedRepository.subscribeToChanges(coupleID: membership.coupleID) {
+                Task { await refreshMembership() }
+            }
+        } catch {
+            // Manual refresh remains available if realtime is unavailable.
         }
     }
 
@@ -329,6 +357,7 @@ struct PairingView: View {
         do {
             _ = try await repository.redeemInvitation(inviteToken)
             membership = try await repository.currentMembership()
+            await startLocationRealtimeUpdates()
             invitation = nil
             inviteToken = ""
             linkRouter.clearPendingInvitation()
@@ -348,6 +377,8 @@ struct PairingView: View {
         do {
             let cleanupCompleted = try await repository.endCurrentCouple()
             membership = nil
+            await realtimeSubscription?.cancel()
+            realtimeSubscription = nil
             invitation = nil
             WidgetSnapshotStore.clearReunionDate()
             UserDefaults.standard.removeObject(forKey: "relationshipStartDateISO")
@@ -389,5 +420,79 @@ struct PairingView: View {
         statusMessage = cleanupNeedsRetry
             ? "Chưa xóa hết dữ liệu ảnh. Yêu cầu thử lại vẫn được lưu."
             : "Dữ liệu chung đã được xóa hoàn tất."
+    }
+}
+
+
+private struct CoupleLocationCard: View {
+    let members: [CoupleMemberProfile]
+    let currentUserID: UUID?
+    private var currentMember: CoupleMemberProfile? { members.first { $0.userID == currentUserID } }
+    private var partnerMember: CoupleMemberProfile? { members.first { $0.userID != currentUserID } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Hai bạn đang ở đâu?", systemImage: "globe.asia.australia")
+                .font(AppTypography.cardTitle).foregroundStyle(AppTheme.charcoal)
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                VStack(spacing: 12) {
+                    ForEach(members) { member in memberRow(member, at: context.date) }
+                    if let local = currentMember?.location, let partner = partnerMember?.location {
+                        Divider().overlay(AppTheme.border)
+                        VStack(alignment: .leading, spacing: 7) {
+                            let km = ProfileLocationMetrics.distanceKilometers(from: local, to: partner)
+                            Label("Cách nhau khoảng \(ProfileLocationMetrics.formattedDistance(km)) km",
+                                  systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                                .font(AppTypography.secondary.weight(.semibold)).foregroundStyle(AppTheme.burgundy)
+                            Text("Ước tính đường chim bay từ vị trí cấp thành phố, không phải khoảng cách di chuyển.")
+                                .font(AppTypography.caption).foregroundStyle(AppTheme.muted)
+                            if let difference = ProfileLocationMetrics.timeDifferenceDescription(
+                                localTimeZoneID: local.timeZoneID, partnerTimeZoneID: partner.timeZoneID, at: context.date
+                            ) {
+                                Text(difference).font(AppTypography.caption.weight(.medium)).foregroundStyle(AppTheme.charcoal)
+                            }
+                        }
+                    } else {
+                        Text("Cập nhật vị trí ở hồ sơ cá nhân của cả hai để xem khoảng cách và độ lệch giờ.")
+                            .font(AppTypography.caption).foregroundStyle(AppTheme.muted)
+                    }
+                }
+            }
+        }
+        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.ivory, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(AppTheme.border, lineWidth: 0.8))
+    }
+
+    private func memberRow(_ member: CoupleMemberProfile, at date: Date) -> some View {
+        HStack(alignment: .top, spacing: 11) {
+            Image(systemName: member.userID == currentUserID ? "person.crop.circle.fill" : "heart.circle.fill")
+                .font(.system(size: 28)).foregroundStyle(AppTheme.dustyRose)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(member.userID == currentUserID ? "Bạn" : "Người ấy")
+                    .font(AppTypography.caption.weight(.semibold)).foregroundStyle(AppTheme.muted)
+                Text(member.location?.displayName ?? "Chưa cập nhật vị trí")
+                    .font(AppTypography.secondary.weight(.semibold)).foregroundStyle(AppTheme.charcoal)
+                if let location = member.location {
+                    HStack(spacing: 5) {
+                        Text(location.timeZoneID)
+                        Text("·")
+                        Text(ProfileLocationMetrics.utcOffset(for: location.timeZoneID, at: date))
+                    }
+                    .font(AppTypography.caption).foregroundStyle(AppTheme.muted)
+                    if let localTime = ProfileLocationMetrics.localTime(for: location.timeZoneID, at: date) {
+                        Text("Giờ địa phương: \(localTime)")
+                            .font(AppTypography.caption.weight(.medium)).foregroundStyle(AppTheme.burgundy)
+                    }
+                    if let updatedAt = location.updatedAt, let parsed = SharedSpaceDateCodec.parseTimestamp(updatedAt) {
+                        Text("Cập nhật \(parsed.formatted(date: .abbreviated, time: .shortened))")
+                            .font(AppTypography.caption).foregroundStyle(AppTheme.muted)
+                    }
+                } else {
+                    Text("Vị trí chưa được chia sẻ").font(AppTypography.caption).foregroundStyle(AppTheme.muted)
+                }
+            }
+            Spacer(minLength: 0)
+        }
     }
 }
