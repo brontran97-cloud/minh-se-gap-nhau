@@ -263,28 +263,34 @@ final class CloudflareSharedSpaceRepository {
         coupleID: UUID,
         onChange: @escaping @MainActor () -> Void
     ) async throws -> SharedRealtimeSubscription {
-        let request = try await client.webSocketRequest(path: "/v1/realtime")
-        let socket = URLSession.shared.webSocketTask(with: request)
-        socket.resume()
+        let socketBox = SharedRealtimeSocketBox()
         let listener = Task { @MainActor in
             while !Task.isCancelled {
                 do {
-                    let message = try await socket.receive()
-                    switch message {
-                    case .string(let value):
-                        if value.contains("\"type\":\"connected\"") { continue }
-                        onChange()
-                    case .data:
-                        onChange()
-                    @unknown default:
-                        continue
+                    let request = try await client.webSocketRequest(path: "/v1/realtime")
+                    let socket = URLSession.shared.webSocketTask(with: request)
+                    socketBox.replace(with: socket)
+                    socket.resume()
+                    onChange()
+                    while !Task.isCancelled {
+                        let message = try await socket.receive()
+                        switch message {
+                        case .string(let value):
+                            if value.contains("\"type\":\"connected\"") { continue }
+                            onChange()
+                        case .data:
+                            onChange()
+                        @unknown default:
+                            continue
+                        }
                     }
                 } catch {
-                    return
+                    socketBox.cancel()
+                    if !Task.isCancelled { try? await Task.sleep(nanoseconds: 3_000_000_000) }
                 }
             }
         }
-        return SharedRealtimeSubscription(socket: socket, listener: listener)
+        return SharedRealtimeSubscription(socketBox: socketBox, listener: listener)
     }
 
     private func currentMembership() async throws -> CoupleMembership? {
@@ -307,18 +313,39 @@ final class CloudflareSharedSpaceRepository {
     }
 }
 
+private final class SharedRealtimeSocketBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var socket: URLSessionWebSocketTask?
+
+    func replace(with socket: URLSessionWebSocketTask) {
+        lock.lock()
+        let previous = self.socket
+        self.socket = socket
+        lock.unlock()
+        previous?.cancel(with: .goingAway, reason: nil)
+    }
+
+    func cancel() {
+        lock.lock()
+        let current = socket
+        socket = nil
+        lock.unlock()
+        current?.cancel(with: .normalClosure, reason: nil)
+    }
+}
+
 final class SharedRealtimeSubscription {
-    private let socket: URLSessionWebSocketTask
+    private let socketBox: SharedRealtimeSocketBox
     private let listener: Task<Void, Never>
 
-    fileprivate init(socket: URLSessionWebSocketTask, listener: Task<Void, Never>) {
-        self.socket = socket
+    fileprivate init(socketBox: SharedRealtimeSocketBox, listener: Task<Void, Never>) {
+        self.socketBox = socketBox
         self.listener = listener
     }
 
     func cancel() async {
         listener.cancel()
-        socket.cancel(with: .normalClosure, reason: nil)
+        socketBox.cancel()
     }
 }
 
