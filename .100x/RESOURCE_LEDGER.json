@@ -17,7 +17,26 @@
       "name": "minh-se-gap-nhau-api",
       "url": "https://minh-se-gap-nhau-api.brontran97.workers.dev",
       "latest_branch_source_deployed": false,
-      "currently_deployed_source": "older Worker version; live health smoke test was from this older revision"
+      "currently_deployed_source": "older Worker version; latest feature branch source not deployed",
+      "production_readback": {
+        "jwt_secret_present": true,
+        "apple_client_id_present": true,
+        "app_origin_present": true,
+        "google_redirect_uri_present": true,
+        "google_client_id_present": false,
+        "google_client_secret_present": false,
+        "email_binding_present": false,
+        "email_from_present": false,
+        "auth_ip_limiter_present": false,
+        "auth_identity_limiter_present": false
+      },
+      "deployment_blocked_by": [
+        "GOOGLE_CLIENT_ID missing",
+        "GOOGLE_CLIENT_SECRET missing",
+        "EMAIL sending binding missing",
+        "EMAIL_FROM missing",
+        "AUTH_IP_LIMITER and AUTH_IDENTITY_LIMITER absent from current Worker settings read-back"
+      ]
     },
     "d1": {
       "name": "minh-se-gap-nhau-db",
@@ -28,11 +47,14 @@
         "cleanup_jobs",
         "couple_members",
         "couples",
+        "d1_migrations",
         "email_tokens",
         "invitations",
+        "media_cleanup_jobs",
         "moments",
         "oauth_codes",
         "oauth_states",
+        "profile_media_cleanup_jobs",
         "profiles",
         "relationship_history",
         "relationship_profiles",
@@ -41,14 +63,15 @@
         "sessions",
         "users"
       ],
-      "remote_table_count": 16,
+      "remote_table_count": 18,
       "observed_remote_schema": {
-        "users_auth_version_column": false,
-        "sessions_auth_version_column": false,
-        "media_cleanup_jobs_table": false,
+        "users_auth_version_column": true,
+        "sessions_auth_version_column": true,
+        "cleanup_jobs_lease_until_column": true,
+        "media_cleanup_jobs_table": true,
+        "profile_media_cleanup_jobs_table": true,
         "couple_members_max_two_insert_trigger": true,
-        "couple_members_max_two_reactivation_update_trigger": false,
-        "profile_media_cleanup_jobs_table": false
+        "couple_members_max_two_reactivation_update_trigger": true
       },
       "row_counts": {
         "users": 0,
@@ -57,6 +80,27 @@
         "moments": 0,
         "invitations": 0,
         "audit_events": 0
+      },
+      "staging": {
+        "name": "minh-se-gap-nhau-db-staging",
+        "id": "c4b8db1b-dc31-4d99-98e7-2357516d6509",
+        "region": "APAC",
+        "migrations_rehearsed": [
+          "0001_initial.sql",
+          "0002_google_oauth.sql",
+          "0003_durable_media_cleanup.sql",
+          "0004_auth_version.sql",
+          "0005_session_auth_version.sql",
+          "0006_member_reactivation_guard.sql",
+          "0007_profile_media_cleanup.sql"
+        ],
+        "acceptance": "passed: fixture preservation, foreign_key_check clean, cleanup idempotency/lease/retry, profile cleanup queue, reactivation guard"
+      },
+      "backup": {
+        "pre_migration_export": "completed",
+        "format": "D1-compatible SQL",
+        "download_verified": false,
+        "time_travel_bookmark": "0000006b-00000000-00005153-7ac93d1c3fe919278629152e458ba810"
       }
     },
     "r2": {
@@ -96,22 +140,22 @@
     ],
     "remote_confirmed": [
       "0001_initial.sql",
-      "0002_google_oauth.sql"
-    ],
-    "remote_not_applied": [
+      "0002_google_oauth.sql",
       "0003_durable_media_cleanup.sql",
       "0004_auth_version.sql",
       "0005_session_auth_version.sql",
       "0006_member_reactivation_guard.sql",
       "0007_profile_media_cleanup.sql"
     ],
-    "evidence": "Read-only production D1 schema/table/column/trigger inspection on 2027-01-01. There is no visible d1_migrations table; migration state is inferred from required schema artifacts."
+    "remote_not_applied": [],
+    "evidence": "Production D1 API read-back after sequential application of exact source SQL; staging rehearsal on disposable APAC D1; all production user/shared table counts zero and PRAGMA foreign_key_check clean.",
+    "ledger": "Wrangler-compatible d1_migrations table created; seven source migration names read back."
   },
   "ci": {
     "latest_completed_run": {
-      "run_number": 472,
-      "run_id": 53112571871,
-      "commit": "9e28252a1ce0b433501b29ef2a0eff632682954a",
+      "run_number": 478,
+      "run_id": 53114347445,
+      "commit": "0e475c2ee809c729254ef614475f1156962176a1",
       "result": "success"
     },
     "cloudflare_verification": {
@@ -138,19 +182,17 @@
       "state_at_last_read": "Cloudflare passed; iOS build passed; XCTest in progress"
     },
     "current_pr_head_check": {
-      "run_number": 474,
-      "run_id": 53114072642,
-      "commit": "c8d65cd09acf87a4de938379b0ddd23f821e4e51",
-      "status": "queued_at_last_read",
-      "note": "Documentation/checkpoint update only; no application, migration or test source changed."
+      "run_number": 478,
+      "run_id": 53114347445,
+      "commit": "0e475c2ee809c729254ef614475f1156962176a1",
+      "status": "success",
+      "note": "Both Cloudflare verification and iOS build/test jobs succeeded."
     }
   },
   "blockers": [
-    "Two physical iPhones and two independent test accounts required for P3 acceptance.",
-    "Apple Developer capability/live token verification required.",
-    "Google OAuth Client ID and Client Secret required from owner.",
-    "Verified transactional email sender/domain required.",
-    "Production D1 migrations 0003-0006 and latest Worker deployment require explicit release approval.",
+    "Production Worker deployment blocked: Google Client ID/Secret, email sending binding/EMAIL_FROM, and AUTH_IP_LIMITER/AUTH_IDENTITY_LIMITER are absent from current Worker settings.",
+    "Latest feature-branch Worker source has not been deployed.",
+    "Live Apple/Google/email provider tests and two physical iPhone acceptance remain required.",
     "Hosted R2 failure injection, upload/unlink race and process interruption tests remain unrun.",
     "Independent security review/penetration test not yet performed."
   ],
@@ -162,5 +204,5 @@
     "instruction": "Do not rewrite default-branch history without explicit owner approval."
   },
   "updated_at": "2027-01-01",
-  "branch_head": "c8d65cd09acf87a4de938379b0ddd23f821e4e51"
+  "branch_head": "8e72d0b5d095c524f5a34fe74aff9029ea9e798a"
 }
