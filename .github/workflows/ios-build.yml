@@ -1,13 +1,40 @@
 name: iOS Build
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: ios-build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  backend-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check cleanup Edge Function
+        run: deno check backend/supabase/functions/process-couple-cleanup/index.ts
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: latest
+
+      - name: Start local Supabase stack
+        run: supabase --workdir backend start
+
+      - name: Apply and validate all database migrations
+        run: supabase --workdir backend db reset
+
   build:
     runs-on: macos-latest
     steps:
@@ -18,7 +45,34 @@ jobs:
         run: brew install xcodegen
 
       - name: Generate Xcode project
-        run: xcodegen generate --spec ios/project.yml --project ios/MinsSeGapNhau.xcodeproj
+        run: xcodegen generate --spec ios/project.yml --project ios
+
+      - name: Validate WidgetKit extension metadata
+        run: |
+          WIDGET_INFO_PLIST="ios/Configuration/MinsSeGapNhauWidgets-Info.plist"
+          if [ ! -f "$WIDGET_INFO_PLIST" ]; then
+            echo "Widget Info.plist was not generated at $WIDGET_INFO_PLIST"
+            find ios -name Info.plist -o -name '*Widgets*Info.plist'
+            exit 1
+          fi
+          EXTENSION_POINT="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$WIDGET_INFO_PLIST")"
+          if [ "$EXTENSION_POINT" != "com.apple.widgetkit-extension" ]; then
+            echo "Unexpected WidgetKit extension point: $EXTENSION_POINT"
+            exit 1
+          fi
+          WIDGET_BUNDLE_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$WIDGET_INFO_PLIST")"
+          WIDGET_SHORT_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$WIDGET_INFO_PLIST")"
+          if [ "$WIDGET_BUNDLE_VERSION" != "1" ] || [ "$WIDGET_SHORT_VERSION" != "1.0.0" ]; then
+            echo "Unexpected WidgetKit version: $WIDGET_SHORT_VERSION ($WIDGET_BUNDLE_VERSION)"
+            echo "Expected WidgetKit version: 1.0.0 (1)"
+            exit 1
+          fi
+          if [[ "$WIDGET_BUNDLE_VERSION" == *'$('* ]] || [[ "$WIDGET_SHORT_VERSION" == *'$('* ]]; then
+            echo "Unresolved build-setting placeholder found in WidgetKit metadata."
+            exit 1
+          fi
+          echo "Validated WidgetKit extension point: $EXTENSION_POINT"
+          echo "Validated WidgetKit version: $WIDGET_SHORT_VERSION ($WIDGET_BUNDLE_VERSION)"
 
       - name: Build for iOS Simulator
         run: |
@@ -29,3 +83,24 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+      - name: Select available iPhone Simulator
+        id: simulator
+        run: |
+          SIMULATOR_ID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid // empty')"
+          if [ -z "$SIMULATOR_ID" ]; then
+            echo "No available iPhone Simulator was found on this runner."
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "Selected iPhone Simulator: $SIMULATOR_ID"
+          echo "id=$SIMULATOR_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Run relationship date unit tests
+        run: |
+          xcodebuild \
+            -project ios/MinsSeGapNhau.xcodeproj \
+            -scheme MinsSeGapNhau \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            test

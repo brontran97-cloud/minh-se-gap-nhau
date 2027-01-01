@@ -1,47 +1,235 @@
 {
   "project_id": "MSGN-IOS",
-  "run_id": "MSGN-20261231-01",
+  "run_id": "MSGN-20261231-06",
   "tasks": [
     {
-      "task_id": "MSGN-001",
-      "title": "Verify repository and establish project documentation",
-      "status": "DONE",
+      "task_id": "MSGN-006",
+      "title": "Verify authentication, invitation-link and profile-isolation source with XcodeGen, build and XCTest",
+      "status": "VERIFYING",
       "depends_on": [],
-      "writes": ["README.md", ".gitignore", "docs/PRODUCT_BRIEF.md", "docs/ARCHITECTURE.md", "docs/MVP_ACCEPTANCE.md", "docs/DECISIONS.md", ".100x/STATE.md", ".100x/TASKS.json"],
-      "evidence": "GitHub repository metadata and committed documentation files"
+      "writes": [
+        "ios/MinsSeGapNhau/Core/Backend/",
+        "ios/MinsSeGapNhau/Features/Authentication/",
+        "ios/MinsSeGapNhau/App/",
+        "ios/MinsSeGapNhau/Features/Couple/",
+        "ios/MinsSeGapNhau/Features/Profile/",
+        "ios/MinsSeGapNhauTests/",
+        "ios/project.yml"
+      ],
+      "acceptance_criteria": [
+        "XcodeGen succeeds",
+        "Widget metadata checks pass",
+        "App and widget build for iOS Simulator",
+        "All XCTest cases pass",
+        "No new compiler errors or warnings in changed source",
+        "Native Apple and Google auth APIs compile against Supabase Swift 2.56.0",
+        "Email/password sign-in, registration and reset flows compile",
+        "Pair invite URL routes through signed-out state and resumes after authentication",
+        "Account-specific profile cache compiles and remains isolated",
+        "Pairing migration passes SQL review",
+        "Password recovery callback opens a dedicated password update screen"
+      ],
+      "evidence_required": [
+        "Latest PR workflow run",
+        "Build log",
+        "XCTest log"
+      ]
     },
     {
-      "task_id": "MSGN-002",
-      "title": "Create minimal SwiftUI app core slice",
-      "status": "VERIFYING",
-      "depends_on": ["MSGN-001"],
-      "writes": ["ios/project.yml", "ios/MinsSeGapNhau/App/MinsSeGapNhauApp.swift", "ios/MinsSeGapNhau/Shared/AppTheme.swift", "ios/MinsSeGapNhau/Features/Countdown/CountdownView.swift"],
-      "acceptance": "SwiftUI source and XcodeGen specification exist; GitHub Actions must pass an iOS Simulator build."
+      "task_id": "MSGN-007",
+      "title": "Implement invitation token codec and shareable pairing link repository",
+      "status": "DONE",
+      "depends_on": [
+        "MSGN-006"
+      ],
+      "writes": [
+        "ios/MinsSeGapNhau/Core/Backend/",
+        "ios/MinsSeGapNhauTests/"
+      ],
+      "acceptance_criteria": [
+        "High-entropy single-use token generation",
+        "SHA-256 hash only is sent to the RPC",
+        "Expiry and malformed token checks",
+        "Unit tests cover generation and validation",
+        "No live backend mutation",
+        "Deep-link token format validation is covered by tests"
+      ]
     },
     {
-      "task_id": "MSGN-003",
-      "title": "Create Supabase schema and RLS baseline",
+      "task_id": "MSGN-008",
+      "title": "Scope profile editor cache by authenticated account and preserve remote profile repository",
+      "status": "DONE",
+      "depends_on": [
+        "MSGN-006"
+      ],
+      "writes": [
+        "ios/MinsSeGapNhau/App/AppTabView.swift",
+        "ios/MinsSeGapNhau/Services/SupabaseProfileRepository.swift",
+        "ios/MinsSeGapNhauTests/"
+      ],
+      "acceptance_criteria": [
+        "Local-only mode remains fully usable",
+        "Remote fetch and save are conditional on authenticated session",
+        "Upload failure preserves previous avatar",
+        "Profile state reconciles without losing local draft",
+        "Local display name and avatar files are isolated by user ID"
+      ]
+    },
+    {
+      "task_id": "MSGN-009",
+      "title": "Provision Supabase and apply reviewed migrations",
       "status": "BLOCKED",
-      "depends_on": ["MSGN-001"],
-      "writes": ["backend/migrations/202612310001_initial_mvp.sql"],
-      "acceptance": "Migration applies to the selected Supabase project and pairing/RLS/atomic-history tests pass.",
-      "blocker": "No Supabase project target or credentials are connected."
+      "depends_on": [
+        "MSGN-006",
+        "MSGN-007",
+        "MSGN-008"
+      ],
+      "writes": [
+        "Supabase project resources",
+        "Supabase schema"
+      ],
+      "blocker": "The connected Supabase account currently returns no projects; owner must provision or select an approved project before hosted schema changes.",
+      "acceptance_criteria": [
+        "Owner-approved project is ACTIVE_HEALTHY",
+        "Migrations apply in order",
+        "RLS and Storage policies are verified"
+      ]
     },
     {
-      "task_id": "MSGN-004",
-      "title": "Implement WidgetKit countdown foundation",
-      "status": "VERIFYING",
-      "depends_on": ["MSGN-002"],
-      "writes": ["ios/MinsSeGapNhauWidgets/", "ios/MinsSeGapNhau/Services/WidgetSnapshotStore.swift"],
-      "acceptance": "Widget extension compiles; App Group snapshot is written only after server confirmation; device verification remains required."
+      "task_id": "MSGN-010",
+      "title": "Implement two-person pairing UI, deep-link invitation lifecycle and unlink source",
+      "status": "PARTIAL",
+      "depends_on": [
+        "MSGN-007",
+        "MSGN-009"
+      ],
+      "writes": [
+        "ios/MinsSeGapNhau/Features/Authentication/",
+        "ios/MinsSeGapNhau/Features/Couple/"
+      ],
+      "acceptance_criteria": [
+        "Create and redeem invitation",
+        "Single-use and expiry enforced server-side",
+        "Couple member cap enforced",
+        "Auth state restoration verified",
+        "Pending invitation is retained while the invitee signs in",
+        "Explicit unlink deactivates both members and invalidates outstanding invitations",
+        "Server migration remains unapplied until owner-approved Supabase provisioning",
+        "Atomic unlink enqueues cleanup before deactivating both memberships",
+        "Shared Moments metadata, reunion data/history, relationship data/history and invitations are deleted",
+        "Private media cleanup includes unpublished uploads and retries after failure",
+        "UI reports complete deletion only after Storage cleanup succeeds"
+      ]
     },
     {
-      "task_id": "MSGN-005",
-      "title": "Connect Supabase Auth, pairing, and Realtime to the app",
+      "task_id": "MSGN-011",
+      "title": "Synchronize profiles, relationship state and camera-first moments",
       "status": "BACKLOG",
-      "depends_on": ["MSGN-002", "MSGN-003"],
-      "writes": ["ios/MinsSeGapNhau/Services/", "ios/MinsSeGapNhau/Features/Couple/"],
-      "acceptance": "Two authenticated users pair and observe the same canonical reunion plan."
+      "depends_on": [
+        "MSGN-008",
+        "MSGN-009",
+        "MSGN-010"
+      ],
+      "writes": [
+        "ios/MinsSeGapNhau/Services/",
+        "ios/MinsSeGapNhau/Features/Moments/",
+        "ios/MinsSeGapNhau/Features/Relationship/"
+      ],
+      "acceptance_criteria": [
+        "Private avatar and moment media upload",
+        "Realtime updates reach partner",
+        "Retries are idempotent",
+        "Camera-first experience is unchanged"
+      ]
+    },
+    {
+      "task_id": "MSGN-012",
+      "title": "Physical-device and two-user acceptance testing",
+      "status": "BACKLOG",
+      "depends_on": [
+        "MSGN-006",
+        "MSGN-011"
+      ],
+      "writes": [],
+      "acceptance_criteria": [
+        "Camera, flash, picker and safe areas verified on iPhone",
+        "Two-device authentication, pairing, profile and moment delivery verified"
+      ]
+    },
+    {
+      "task_id": "MSGN-013",
+      "title": "Implement atomic unlink and retryable private Moments Storage cleanup",
+      "status": "VERIFYING",
+      "depends_on": [
+        "MSGN-010"
+      ],
+      "writes": [
+        "backend/supabase/migrations/20261231000600_atomic_unlink_cleanup.sql",
+        "backend/supabase/functions/process-couple-cleanup/index.ts",
+        "backend/supabase/config.toml",
+        "ios/MinsSeGapNhau/Services/SupabasePairingRepository.swift",
+        "ios/MinsSeGapNhau/Features/Couple/PairingView.swift",
+        "docs/UNLINK_CLEANUP.md",
+        ".github/workflows/ios-build.yml"
+      ],
+      "acceptance_criteria": [
+        "Unlink transaction locks the couple row, rechecks active membership and enqueues cleanup before deleting shared rows",
+        "All shared Moments, reunion, relationship and invitation data is deleted and the couple row is removed",
+        "Couple-scoped The Storage policy and final object-write trigger serialize uploads against unlink so no new object can appear after object enumeration",
+        "Only the requesting account or a trusted secret-key scheduler can claim cleanup jobs",
+        "Storage retry lists existing objects before removal and handles partial deletion safely",
+        "Cleanup job IDs survive app restarts and are reconciled after a lost unlink RPC response",
+        "Completed cleanup receipts clear couple IDs and Storage paths",
+        "Confirmation UI explicitly warns about irreversible deletion and preserves personal accounts/profiles"
+      ]
+    },
+    {
+      "task_id": "MSGN-014",
+      "title": "Verify unlink cleanup against an owner-approved Supabase project",
+      "status": "BLOCKED",
+      "depends_on": [
+        "MSGN-013",
+        "MSGN-009"
+      ],
+      "writes": [
+        "Supabase database",
+        "Supabase Storage",
+        "Supabase Edge Functions"
+      ],
+      "blocker": "The connected Supabase account currently returns no projects. Hosted migration, function deployment and two-account acceptance tests require an owner-approved project.",
+      "acceptance_criteria": [
+        "Apply migrations 001–006 to an owner-approved hosted project",
+        "Deploy Edge Function and configure Vault-backed scheduled processing",
+        "Verify both former members lose shared database and Storage access",
+        "Verify shared database rows and couple-scoped images are removed while personal profiles remain",
+        "Inject Storage failure after a partial batch and verify a later retry completes",
+        "Verify uploaded media cannot race past an unlink transaction",
+        "Run concurrent unlink and re-pair tests"
+      ]
+    },
+    {
+      "task_id": "MSGN-015",
+      "title": "Validate Supabase migrations and cleanup Edge Function in disposable CI environment",
+      "status": "VERIFYING",
+      "depends_on": [
+        "MSGN-013"
+      ],
+      "writes": [
+        ".github/workflows/ios-build.yml",
+        "backend/supabase/migrations/",
+        "backend/supabase/functions/process-couple-cleanup/index.ts"
+      ],
+      "acceptance_criteria": [
+        "Deno type-checks the cleanup Edge Function",
+        "Supabase CLI starts a disposable local stack",
+        "All six migrations apply through a clean database reset",
+        "CI does not link to or mutate any hosted Supabase project"
+      ],
+      "evidence_required": [
+        "Latest GitHub Actions backend-verify job",
+        "Deno check log",
+        "Supabase db reset log"
+      ]
     }
   ]
 }
