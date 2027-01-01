@@ -128,16 +128,15 @@ Production migration is complete. Production Worker deployment is not complete. 
 
 During this conversation an early create-file call omitted the feature branch argument and briefly created `backend/cloudflare/src/password-hasher.ts` on the repository default branch. This was detected and followed by a delete commit; read-back confirmed the file is absent from the default branch. No PR merge or production deploy occurred. The add/delete commits remain in default-branch history. Do not rewrite history without explicit user approval.
 
-## Next actions — single write lane
+## Next actions — strict priority gate
 
-1. Application-source CI #469 is fully green on `becd514`: 16 Node tests, 25 Workerd tests and 40 XCTest. Workflow-only commit `9e28252` passed both CI #472 jobs.
-2. P1/P2: run hosted verification in a disposable Cloudflare environment with actual D1/R2/DO bindings: R2 deletion failures/retries, expired leases after Worker/DO interruption, avatar replacement/deletion, concurrent upload/unlink, invitation replay and rate-limit behavior.
-3. P1: verify Apple Sign In, Google Authorization Code + PKCE and transactional email with owner-provided capabilities, credentials and verified sender; obtain independent security review.
-4. P3: execute `docs/TWO_DEVICE_ACCEPTANCE.md` using two independent accounts on two physical iPhones once provider/test backend setup is ready.
-5. P4: reconcile the missing remote D1 migration ledger, create and verify an external backup, rehearse migrations 0001–0007 on disposable D1, then request explicit owner approval before production migration/deployment.
-6. P5: after stable hosted acceptance, finish push notifications/reminders, Universal Links, TestFlight/App Store signing, physical camera/offline/accessibility QA and operational monitoring.
-7. Keep PR #2 Draft/unmerged and `main` untouched unless the owner explicitly changes that instruction.
-8. Keep this checkpoint, task ledger, resource ledger, evidence log and PR description synchronized with verified GitHub state.
+1. P0 production D1 migrations 0001–0007 are applied and read-back verified. Do not reapply them.
+2. P0 Worker deployment is BLOCKED. Current production Worker settings are missing GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, EMAIL, EMAIL_FROM, AUTH_IP_LIMITER and AUTH_IDENTITY_LIMITER. The source fails closed for Google OAuth and email flows without these bindings.
+3. The pre-migration D1-compatible export completed and a Time Travel bookmark was captured. The signed export download was not independently downloaded/read-verified; do not claim a restore-tested backup.
+4. Owner must configure the missing provider/email/rate-limit bindings in Cloudflare without sharing secret values in chat. Then re-read settings/secrets, establish a verified build/deploy path for the exact reviewed branch commit, deploy only after checks, and read back the active deployment.
+5. Re-run/read back CI on the latest documentation checkpoint commit. CI #483 was in progress on 129356c48e3a603cffbca316809b82bc399bd7cd at the last read.
+6. Do not begin P1. Do not merge PR #2, modify main, or prepare release artifacts.
+
 ## Resume protocol
 
 In a new conversation, say: **“Tiếp tục Mình Sẽ Gặp Nhau theo checkpoint 100x.”**
