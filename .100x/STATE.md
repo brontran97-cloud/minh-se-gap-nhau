@@ -2,13 +2,13 @@
 
 - Project ID: MSGN-IOS
 - Run ID: MSGN-20270101-02
-- Status: PARTIAL / CONTINUING — application-source CI fully green; hosted, two-device and production-release gates remain
+- Status: PARTIAL / P0 ACTIVE — production D1 migrations 0001–0007 applied and read-back verified; Worker deployment is blocked by missing production bindings/provider configuration
 - Repository: https://github.com/brontran97-cloud/minh-se-gap-nhau
 - Active branch: `feature/cloudflare-backend`
 - Base branch for PR #2: `feature/relationship-moments`
 - PR #2: https://github.com/brontran97-cloud/minh-se-gap-nhau/pull/2
 - PR state: Draft, open, unmerged
-- Latest application-source full-green snapshot: `becd51447c9f1ad219242746f6fa273b270ba15d` (CI #469, 25 Workerd / 40 XCTest). Workflow-only successor `9e28252a1ce0b433501b29ef2a0eff632682954a` passed both CI #472 jobs; current branch head is `c8d65cd09acf87a4de938379b0ddd23f821e4e51` (docs-only checkpoint update).
+- Latest application-source full-green snapshot: `becd51447c9f1ad219242746f6fa273b270ba15d` (CI #470, 25 Workerd / 40 XCTest). Workflow-only PR-head CI #472 passed on `9e28252a1ce0b433501b29ef2a0eff632682954a`; current branch head before this checkpoint update was `0e475c2ee809c729254ef614475f1156962176a1` (CI #478 SUCCESS).
 - Last source/doc update: 2027-01-01
 
 ## Goal
@@ -87,47 +87,43 @@ Commit: 9e28252a1ce0b433501b29ef2a0eff632682954a. Both Cloudflare verification a
 
 - Workerd cleanup failure/retry cases use simulated D1/R2/Durable Object bindings and controlled fixtures; they are not hosted Cloudflare failure-injection tests.
 - The latest branch Worker source is not deployed to production.
-- Production D1 migrations 0003–0007 are not applied.
+- Production D1 migrations 0001–0007 are applied and read-back verified; Worker deployment remains blocked by missing bindings/provider configuration.
 - Live Apple/Google/email provider flows and two-physical-iPhone acceptance remain unverified.
 - Security review remains self-review only; no independent penetration test has been completed.
-## Production D1 read-back — 2027-01-01
+## Production D1 migration and read-back — 2027-01-01
 
-Read-only inspection of `minh-se-gap-nhau-db` confirmed 16 existing tables:
-`audit_events`, `cleanup_jobs`, `couple_members`, `couples`, `email_tokens`, `invitations`, `moments`, `oauth_codes`, `oauth_states`, `profiles`, `relationship_history`, `relationship_profiles`, `reunion_history`, `reunion_plans`, `sessions`, `users`.
+Production target was re-verified by Cloudflare API before mutation:
+- D1: `minh-se-gap-nhau-db`, ID `31deb9ef-2ca3-4a4f-81fc-b19fdda56648`, APAC.
+- All 16 application tables were empty before migration; counts were re-read after migration and remained zero.
+- Pre-migration Time Travel bookmark captured: `0000006b-00000000-00005153-7ac93d1c3fe919278629152e458ba810`.
+- Cloudflare D1 SQL export completed successfully in D1-compatible format. A signed download URL was issued, but downloading/inspecting the exported file outside Cloudflare was not verified. Treat the export as generated, not as an independently archived/restored backup.
 
-Confirmed:
-- `media_cleanup_jobs` absent.
-- `profile_media_cleanup_jobs` absent.
-- `users.auth_version` absent.
-- `sessions.auth_version` absent.
-- `couple_members_max_two` INSERT trigger present.
-- Couple-member reactivation UPDATE trigger absent.
-- Counts for users, couples, couple_members, moments, invitations and audit_events are all zero.
-- No visible `d1_migrations` table was found; migration status is inferred from actual schema artifacts.
+Staging rehearsal:
+- Created disposable D1 `minh-se-gap-nhau-db-staging`, ID `c4b8db1b-dc31-4d99-98e7-2357516d6509`, APAC.
+- Applied source migrations 0001–0007 in order.
+- Seeded fixture users, profiles, a couple, two active members, session, cleanup job, reunion/relationship records and a Moment before applying 0003–0007.
+- All migrations completed successfully.
+- Verified existing fixture rows remained present; `PRAGMA foreign_key_check` returned no violations.
+- Verified cleanup job leases/retry scheduling, media object-key idempotency, profile media cleanup insertion, and the reactivation trigger rejecting a third active member.
+- The repository's `schema-acceptance.sql` could not run verbatim through the Cloudflare SQL API because that API rejects TEMP table creation; equivalent checks were executed as separate read-only/write queries. This is a tooling limitation, not a failed migration.
 
-Therefore remote D1 does NOT have migrations 0003–0007. Latest Worker source remains undeployed.
+Production migration:
+- Created Wrangler-compatible `d1_migrations` bookkeeping table using the documented schema.
+- Recorded 0001 and 0002 as baseline only after verifying their full schema artifacts already existed.
+- Applied exact source SQL for 0003–0007 sequentially and recorded each migration name.
+- Read-back confirms seven ledger entries, `cleanup_jobs.lease_until`, `users.auth_version`, `sessions.auth_version`, `media_cleanup_jobs`, `profile_media_cleanup_jobs`, and `couple_members_max_two_on_activate`.
+- `PRAGMA foreign_key_check` returned no violations; user/shared table row counts remain zero.
 
-## Production state — distinguish from source/CI
+## Production Worker deployment gate — BLOCKED
 
-- Cloudflare resources and Worker exist.
-- workers.dev was enabled and the older deployed Worker returned HTTP 200 on `GET /health` and HTTP 401 on unauthenticated `GET /v1/me`.
-- Those smoke checks apply to the then-deployed Worker, NOT the latest source revision.
-- Remote D1 migrations 0001 and 0002 were applied previously.
-- Remote D1 migrations 0003, 0004, 0005, 0006 and 0007 have NOT been applied.
-- Latest Worker source has NOT been deployed.
-- Latest read-only production D1 queries show zero users, couples, couple_members, Moments, invitations and audit_events.
-- No provider credentials or user secrets are stored in this checkpoint.
+The current Worker deployment is still an older version; it was not redeployed. Cloudflare read-back of Worker settings/secrets shows:
+- Present: `JWT_SECRET`, `APPLE_CLIENT_ID`, `APP_ORIGIN`, `GOOGLE_REDIRECT_URI`, D1, R2 and Durable Object bindings.
+- Missing: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, email sending binding `EMAIL`, `EMAIL_FROM`, and production `AUTH_IP_LIMITER` / `AUTH_IDENTITY_LIMITER` bindings.
+- Worker source explicitly fails closed for Google OAuth without its client ID/secret and for email registration/password reset without email binding/from address.
+- The latest source cannot be safely deployed as a fully working production configuration until the owner configures these provider and binding dependencies. Do not send secret values in chat or commit them to Git.
 
-## Release blockers / owner resources
-
-1. Apple Developer App ID capability and live Sign In token test.
-2. Owner Google OAuth Client ID and Client Secret, then live Authorization Code + PKCE callback test.
-3. Verified transactional email sender/domain and real mailbox tests; registration/reset remain fail-closed without it.
-4. Two real accounts on two physical iPhones for auth, pairing, realtime, media, logout/password reset and unlink.
-5. Explicit owner approval before applying remote migrations 0003–0007 and deploying the current Worker.
-6. Live hosted R2 failure injection and interrupted upload/unlink race recovery.
-7. Independent security review/penetration test; current security review is SELF-REVIEW ONLY.
-
+Production migration is complete. Production Worker deployment is not complete. PR #2 remains Draft/unmerged; `main` remains untouched.
+ 
 ## Honest incident note
 
 During this conversation an early create-file call omitted the feature branch argument and briefly created `backend/cloudflare/src/password-hasher.ts` on the repository default branch. This was detected and followed by a delete commit; read-back confirmed the file is absent from the default branch. No PR merge or production deploy occurred. The add/delete commits remain in default-branch history. Do not rewrite history without explicit user approval.
