@@ -99,11 +99,20 @@ export async function processProfileMediaCleanupJobs(env: MediaCleanupEnvironmen
     : await env.DB.prepare(
       "SELECT id FROM profile_media_cleanup_jobs WHERE status<>'completed' AND (next_attempt_at IS NULL OR next_attempt_at<=?) ORDER BY updated_at LIMIT ?"
     ).bind(now, limit).all<{ id: string }>();
-  let complete = true;
+  let processingComplete = true;
   for (const job of jobs.results ?? []) {
-    complete = (await processProfileMediaCleanupJob(env, job.id)) && complete;
+    processingComplete = (await processProfileMediaCleanupJob(env, job.id)) && processingComplete;
   }
-  return complete;
+
+  const outstanding = ownerUserId
+    ? await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM profile_media_cleanup_jobs WHERE owner_user_id=? AND status<>'completed'"
+    ).bind(ownerUserId).first<{ count: number }>()
+    : await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM profile_media_cleanup_jobs WHERE status<>'completed'"
+    ).first<{ count: number }>();
+
+  return processingComplete && Number(outstanding?.count ?? 0) === 0;
 }
 
 export async function processCleanupJob(env: MediaCleanupEnvironment, jobId: string): Promise<boolean> {
