@@ -149,8 +149,8 @@ export class CoupleRealtimeRoom extends DurableObject<Env> {
     const now = new Date().toISOString();
     // Durable write-ahead intent closes the R2/D1 crash window.
     await this.ctx.storage.put<MomentUploadIntent>(intentKey, { key, momentId, createdAt: Date.now() });
-    await this.ctx.storage.setAlarm(Date.now() + 60_000);
     try {
+      await this.ctx.storage.setAlarm(Date.now() + 60_000);
       await this.env.MEDIA.put(key, bytes, {
         httpMetadata: { contentType },
         customMetadata: { coupleId, authorId: actorId, momentId }
