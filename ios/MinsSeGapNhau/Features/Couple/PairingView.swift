@@ -290,7 +290,9 @@ struct PairingView: View {
                 cleanupNeedsRetry = !(await repository.processPendingCleanup())
                 await realtimeSubscription?.cancel()
                 realtimeSubscription = nil
-            } else if membership?.memberCount == 2 {
+            } else {
+                // Subscribe while awaiting the invitee as well, so the creator
+                // receives the membership_changed event when the second partner joins.
                 await startLocationRealtimeUpdates()
             }
         } catch {
@@ -326,6 +328,7 @@ struct PairingView: View {
             // second couple and receiving a misleading "already paired" error.
             membership = CoupleMembership(coupleID: coupleID, memberCount: 1)
             invitation = try await repository.createInvitation()
+            await startLocationRealtimeUpdates()
             statusMessage = "Không gian riêng đã được tạo. Hãy gửi link cho người thương."
         } catch {
             errorMessage = error.localizedDescription
