@@ -8,5 +8,6 @@ declare module "cloudflare:workers" {
     AUTH_IP_LIMITER: { limit(input: { key: string; delta?: number }): Promise<{ success: boolean }> };
     AUTH_IDENTITY_LIMITER: { limit(input: { key: string; delta?: number }): Promise<{ success: boolean }> };
     TEST_MIGRATIONS: D1Migration[];
+    JWT_SECRET: string;
   }
 }
