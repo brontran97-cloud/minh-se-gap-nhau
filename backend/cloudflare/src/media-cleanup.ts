@@ -1,0 +1,77 @@
+import { cleanupLeaseUntil, cleanupRetryAt } from "./cleanup-policy";
+
+export interface MediaCleanupEnvironment {
+  DB: D1Database;
+  MEDIA: R2Bucket;
+}
+
+async function enqueueMediaCleanup(env: Env, objectKey: string, coupleId: string, requestedBy: string): Promise<string> {
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO media_cleanup_jobs (id,couple_id,object_key,requested_by,status,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?) ON CONFLICT(object_key) DO NOTHING"
+  ).bind(id, coupleId, objectKey, requestedBy, now, now).run();
+  const existing = await env.DB.prepare("SELECT id FROM media_cleanup_jobs WHERE object_key=?")
+    .bind(objectKey).first<{ id: string }>();
+  if (!existing) throw new Error("media_cleanup_job_persist_failed");
+  return existing.id;
+}
+
+async function processMediaCleanupJob(env: Env, jobId: string): Promise<boolean> {
+  const now = new Date().toISOString();
+  const leaseUntil = cleanupLeaseUntil();
+  const job = await env.DB.prepare(
+    "UPDATE media_cleanup_jobs SET status='processing',attempts=attempts+1,updated_at=?,lease_until=? WHERE id=? AND (status='pending' OR (status='processing' AND lease_until<?)) AND (next_attempt_at IS NULL OR next_attempt_at<=?) RETURNING object_key,attempts"
+  ).bind(now, leaseUntil, jobId, now, now).first<{ object_key: string; attempts: number }>();
+  if (!job) {
+    const existing = await env.DB.prepare("SELECT status FROM media_cleanup_jobs WHERE id=?").bind(jobId).first<{ status: string }>();
+    return existing?.status === "completed";
+  }
+  try {
+    await env.MEDIA.delete(job.object_key);
+    const completedAt = new Date().toISOString();
+    await env.DB.prepare(
+      "UPDATE media_cleanup_jobs SET status='completed',completed_at=?,updated_at=?,lease_until=NULL,last_error=NULL WHERE id=?"
+    ).bind(completedAt, completedAt, jobId).run();
+    return true;
+  } catch (error) {
+    const retryAt = cleanupRetryAt(job.attempts);
+    await env.DB.prepare(
+      "UPDATE media_cleanup_jobs SET status='pending',updated_at=?,lease_until=NULL,next_attempt_at=?,last_error=? WHERE id=?"
+    ).bind(new Date().toISOString(), retryAt, String(error).slice(0, 500), jobId).run();
+    return false;
+  }
+}
+
+async function processCleanupJob(env: Env, jobId: string): Promise<boolean> {
+  const now = new Date().toISOString();
+  const leaseUntil = cleanupLeaseUntil();
+  const job = await env.DB.prepare(
+    "UPDATE cleanup_jobs SET status='processing',attempts=attempts+1,updated_at=?,lease_until=? WHERE id=? AND (status='pending' OR (status='processing' AND lease_until<?)) RETURNING id,couple_id"
+  ).bind(now, leaseUntil, jobId, now).first<{ id: string; couple_id: string }>();
+  if (!job) {
+    const existing = await env.DB.prepare("SELECT status FROM cleanup_jobs WHERE id=?").bind(jobId).first<{ status: string }>();
+    return existing?.status === "completed";
+  }
+  try {
+    let cursor: string | undefined;
+    do {
+      const page = await env.MEDIA.list({ prefix: "moments/" + job.couple_id + "/", cursor, limit: 1000 });
+      if (page.objects.length) await env.MEDIA.delete(page.objects.map((item) => item.key));
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+    const completedAt = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE cleanup_jobs SET status='completed',completed_at=?,updated_at=?,last_error=NULL,lease_until=NULL WHERE id=?")
+        .bind(completedAt, completedAt, jobId),
+      env.DB.prepare("UPDATE media_cleanup_jobs SET status='completed',completed_at=?,updated_at=?,lease_until=NULL,last_error=NULL WHERE couple_id=? AND status<>'completed'")
+        .bind(completedAt, completedAt, job.couple_id)
+    ]);
+    return true;
+  } catch (error) {
+    await env.DB.prepare("UPDATE cleanup_jobs SET status='pending',updated_at=?,lease_until=NULL,last_error=? WHERE id=?")
+      .bind(new Date().toISOString(), String(error).slice(0, 500), jobId).run();
+    return false;
+  }
+}
+
