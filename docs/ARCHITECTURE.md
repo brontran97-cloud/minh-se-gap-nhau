@@ -2,216 +2,135 @@
 
 ## Decision
 
-The product is a native iOS app implemented in SwiftUI, with a WidgetKit extension. The backend is Supabase. Do not replace this with a web-only or React wrapper implementation without an explicit product decision.
+The product is a native iOS app implemented in SwiftUI with a WidgetKit extension. Cloudflare is the sole backend platform for application data, authentication, media and realtime synchronization.
 
 ## Components
 
-### Authentication and account identity
-
-- Supabase Auth is the identity source; every person signs in with an independent user ID.
-- Supported entry points: native Sign in with Apple (ID token + per-request nonce), Google OAuth through the Supabase Swift SDK, and email/password registration and sign-in.
-- Email registration requires a verified email before the account is treated as ready. Password reset uses the app callback URL.
-- Store editable display name and avatar in `profiles.user_id`, never in a couple-wide profile row.
-- Local profile cache keys and avatar directories are scoped by authenticated user ID. Signing out and switching accounts must not expose the previous account's local profile.
-- Apple Sign In capability must be enabled for bundle ID `vn.brontran.minhsegapnhau` in the Apple Developer account. Register that App ID in Supabase Auth's Apple provider configuration.
-- Enable Google in Supabase Auth and register `minhsegapnhau://auth-callback` in the Supabase redirect allow list. Keep provider secrets in the Supabase dashboard; never in the iOS app.
-
-### Pairing invitation links and unlinking
-
-- A share link uses `minhsegapnhau://pair?token=<raw-token>`; the app validates the token format and retains the pending invitation through sign-in.
-- Generate a 256-bit random token on device; store only its SHA-256 hash in the database. The token is single-use and expires after 24 hours.
-- A successful redemption is performed by an authenticated transaction. A couple has at most two active members and each user can belong to at most one active couple.
-- Unlinking is explicit and atomic: enqueue a caller-owned Storage cleanup job, deactivate both memberships, delete invitations and all shared Moments/reunion/relationship data, then delete the couple row. A retryable Edge Function removes the private media. Authentication accounts, personal profiles and profile avatars remain. Uploads and shared writers serialize against the unlink lock. See `docs/UNLINK_CLEANUP.md`.
-- Cleanup receipts contain no couple ID or Storage paths after completion; they are retained to make lost-response retries idempotent. Active membership checks must be used by all RLS helpers and repositories.
-- Custom-scheme invite links require the app to be installed. A universal HTTPS link requires a verified domain and Associated Domains configuration, which is not configured in this repository yet.
-
-
-### iOS app
+### iOS application
 
 - SwiftUI for navigation, screens, forms and app state.
-- AVFoundation for the in-app camera capture experience.
+- AVFoundation for camera-first Moments capture.
 - PhotosUI for photo-library selection.
-- Supabase Swift SDK for Auth, Postgres access, private Storage and Realtime subscriptions.
+- URLSession for authenticated Cloudflare Workers API requests.
+- Security Keychain for refresh-token persistence.
+- URLSessionWebSocketTask for realtime events.
 - App Group shared container for widget snapshots.
 - WidgetKit for home-screen and Lock Screen countdown widgets.
-- APNs for event-driven notifications where needed.
+- AuthenticationServices for native Apple Sign In and Google OAuth browser flow.
 
-### Backend
+### Cloudflare backend
 
-- Supabase Auth: identity and sessions.
-- PostgreSQL: couples, memberships, invitations, reunion plan, relationship profile, history and moment metadata.
-- Realtime: publish authorized plan, profile and moment changes to the two members.
-- Row Level Security: enforce couple isolation at the database boundary.
-- Private Supabase Storage bucket: couple-scoped media objects.
-- SQL functions / transactions: atomic pairing, plan update + history append, relationship-date update + history append and membership validation.
+- Workers: versioned JSON API, authentication, authorization, business rules and scheduled cleanup.
+- D1: SQLite relational database for accounts, sessions, profiles, couples, invitations, dates, histories, moment metadata and cleanup jobs.
+- R2: private object storage for profile avatars and couple-scoped Moments images.
+- Durable Objects: one WebSocket room per couple for realtime invalidation events.
+- Cron Triggers: retry pending media cleanup jobs and prune expired authentication artifacts.
 
-## Typography and content semantics
+The D1 primary location hint and R2 location hint are APAC. Worker Smart Placement is enabled to reduce round trips to the regional database.
 
-- Native app font roles live in `ios/MinsSeGapNhau/Shared/AppTypography.swift`.
-- Use semantic SwiftUI text styles so Dynamic Type and accessibility settings can enlarge text.
-- Use a serif face for display/page/section headings and the system sans-serif for body text, controls and metadata.
-- Keep small labels and timestamps subordinate, but do not reduce essential reading copy to decorative microtext.
-- The web prototype uses Fraunces + DM Sans and a shared CSS type scale. Its pages have a semantic H1/H2/H3 hierarchy, page title, description and social-share metadata.
-- SEO metadata is meaningful only for the web surface. Native app discovery is handled separately through App Store metadata (ASO).
+## Authentication and account identity
+
+- Every partner has an independent account and user ID.
+- Email/password uses PBKDF2-SHA-256 password hashes, one-time email verification tokens and password-reset tokens. Tokens are stored as SHA-256 hashes in D1.
+- Apple Sign In validates the Apple identity token against Apple's JWKS, issuer, audience, expiry and per-request nonce.
+- Google Sign In uses Authorization Code + PKCE through ASWebAuthenticationSession. The Worker validates Google identity tokens and nonce, then returns a short-lived one-time exchange code to the app.
+- Access tokens are short-lived HS256 JWTs. Refresh tokens are random, rotated on use, and stored as hashes in D1. The app stores only the refresh token in Keychain.
+- Provider secrets and JWT signing secrets remain in Worker secrets. Never ship them in the iOS app.
+- Editable display name and avatar are stored per authenticated user, never in a couple-wide profile row.
+- Local profile cache keys and avatar directories remain scoped by authenticated user ID.
+
+## Pairing and membership
+
+- A share link uses minhsegapnhau://pair?token=<raw-token>.
+- The Worker generates a 256-bit random token, stores only its SHA-256 hash, and returns the raw token once. Invitations expire after 24 hours and are single-use.
+- D1 enforces at most two active members per couple with a trigger and at most one active couple per account with a partial unique index.
+- All couple-scoped Worker routes derive the active couple from the authenticated user. Clients cannot choose an arbitrary couple ID to access another space.
+- Invitation redemption updates the invitation and inserts membership in one D1 batch. Database constraints reject a third member or a user already paired elsewhere.
 
 ## Data model
 
-### couples, couple_members, invitations
+All identifiers are UUID strings and timestamps are UTC ISO-8601 strings.
 
-Retain the initial MVP schema. A couple has at most two members; each account can belong to at most one active couple. Invitations are high-entropy, hashed at rest, expiring and single-use.
+### users, sessions and profiles
 
-### reunion_plans
+- users: email, password hash, Apple subject, Google subject, email verification state and account lifecycle.
+- sessions: hashed refresh tokens, expiry and revocation timestamps.
+- profiles: per-account display name and private avatar object key.
+- email_tokens: hashed, expiring, single-use verification and password-reset tokens.
+- oauth_states and oauth_codes: short-lived PKCE state and one-time native app exchange codes.
 
-One active plan per couple. Store UTC timestamp plus IANA timezone ID and local wall-clock context. Each successful update appends a history row in the same transaction.
+### couples, couple_members and invitations
 
-### relationship_profiles
+A couple has at most two active members. Each account can belong to at most one active couple. Invitations are high-entropy, hashed at rest, expiring and single-use.
 
-One row per couple:
-- couple_id: uuid primary key references couples
-- relationship_start_date: date not null
-- timezone_id: text not null
-- updated_by: uuid references auth.users
-- updated_at: timestamptz not null
+### reunion_plans and reunion_history
 
-The start date is a calendar date, not an instant. Interpret it in the couple's agreed relationship-calendar timezone. Do not calculate elapsed days by dividing seconds by 86,400.
+One active reunion plan per couple. Store UTC instant, IANA timezone ID and local wall-clock context. SQLite triggers append history atomically on insert or update using an idempotent operation ID.
 
-### relationship_history
+### relationship_profiles and relationship_history
 
-Append-only audit entries for relationship start-date changes:
-- id: uuid primary key
-- couple_id: uuid references couples
-- actor_user_id: uuid references auth.users
-- previous_start_date: date nullable
-- new_start_date: date not null
-- timezone_id: text not null
-- created_at: timestamptz not null
-
-The date update and history insert must occur in one database transaction.
+One relationship start date per couple. Store a calendar date-only string and timezone ID. SQLite triggers append immutable history atomically. Calculate calendar years/months/days in the agreed timezone; never divide elapsed seconds by 86,400 to derive calendar days.
 
 ### moments
 
-Private photo-post metadata:
-- id: uuid primary key
-- couple_id: uuid references couples
-- author_user_id: uuid references auth.users
-- storage_key: text not null
-- caption: text nullable, bounded length
-- place_label: text nullable, bounded length
-- location_shared: boolean not null default false
-- created_at: timestamptz not null
-- deleted_at: timestamptz nullable
+Private photo-post metadata includes couple ID, author user ID, R2 object key, content type, optional caption, optional place label, location-sharing choice and creation timestamp. The MVP stores one image per post.
 
-The MVP stores at most one image per post. Media must be stored in a private bucket. Object keys must be scoped to the couple and must not be treated as authorization by themselves. The backend derives the couple from authenticated membership; it must never trust a client-supplied couple ID.
+### cleanup_jobs
 
-## Critical transactions
+A cleanup receipt records the requesting account, couple identifier, status, attempts and timestamps. The couple identifier is retained only as operational metadata; the job completes after the Worker deletes every R2 object under the couple's Moments prefix.
+
+## Critical transactions and invariants
 
 ### Pairing
 
-Preconditions:
-- Caller is authenticated.
-- Invitation exists, is not expired, not redeemed and has one available member slot.
-- Invited user is not already paired.
+- Validate invitation hash, expiry and unused state.
+- Atomically mark invitation redeemed and insert the second membership.
+- D1 trigger and unique index enforce the two-member and one-active-couple constraints even under concurrent requests.
 
-Atomic operation:
-- Lock invitation and couple rows.
-- Verify constraints again.
-- Insert second membership.
-- Mark invitation redeemed.
+### Shared date updates
 
-Postconditions:
-- Couple has exactly two members.
-- Invitation cannot be redeemed again.
-- Both users can access shared couple data under RLS.
+- Derive couple membership from the authenticated user.
+- Require an idempotent operation ID.
+- Update the current plan and append history through D1 triggers in the same database transaction.
+- Publish a Durable Object invalidation event only after the database mutation commits.
 
-### Set / reschedule reunion
+### Publish a Moment
 
-Preconditions:
-- Caller is an active member.
-- Timestamp and timezone are valid.
-- Couple has at most one plan.
+- Validate content type and enforce a 5 MB upload ceiling.
+- Validate JPEG/PNG/WebP file signatures, not only the request header.
+- Store image in private R2 under moments/<couple-id>/<moment-id>.
+- Insert metadata only after the object upload succeeds; remove the object if metadata insertion fails.
+- Realtime notification contains event metadata only, never image bytes.
 
-Atomic operation:
-- Insert or update the single plan.
-- Append a history row in the same transaction.
-- Set actor and server timestamp.
+### Unlink and cleanup
 
-Postconditions:
-- Both members observe the same plan.
-- Every successful update has exactly one corresponding history row.
-
-### Set relationship start date
-
-Preconditions:
-- Caller is an active member.
-- Date is a valid calendar date.
-- Couple membership is active.
-
-Atomic operation:
-- Upsert the one relationship profile row.
-- Append relationship-history entry.
-- Set actor and server timestamp.
-
-Postconditions:
-- Both members calculate the same relationship duration using the couple timezone.
-- Every successful change has one immutable history entry.
-
-### Publish a moment
-
-Preconditions:
-- Caller is an active member.
-- Image content type and size are validated.
-- Caption and place label are within configured limits.
-- Place sharing is explicitly enabled by the author when location is present.
-
-Atomic operation:
-- Upload image to private storage under a couple-scoped key.
-- Insert moment metadata.
-- Publish a Realtime event after the database row is committed.
-- Optionally notify the partner according to their notification preferences.
-
-Postconditions:
-- Only the two authenticated couple members can request the media.
-- Failed uploads leave no visible moment row.
-- Deletion removes metadata and private media through a controlled server operation.
-
-## Date and anniversary rules
-
-- Reunion plan: store the absolute instant as UTC timestamptz, preserve IANA timezone ID and local wall-clock context.
-- Relationship start: store as a date-only value in the couple's agreed timezone.
-- Elapsed duration: calculate calendar years/months/days and total calendar days in that timezone.
-- Monthly anniversary: retain the original day-of-month; clamp to the final valid day in shorter months (e.g. the 31st becomes the 28th/29th/30th).
-- February 29 anniversary: use February 28 in non-leap years.
-- Test month-end, leap-year, timezone and year-boundary cases.
+- In one D1 batch, create a cleanup job, delete invitations, Moments metadata, reunion and relationship data/history, audit rows, memberships and the couple.
+- Personal accounts, profiles and profile avatars remain.
+- The Worker removes all R2 objects under the former couple's Moments prefix. The cleanup job is retryable and idempotent; a failed deletion never reports cleanup_complete.
+- Cron runs every five minutes to resume interrupted cleanup jobs.
+- After unlink, the former members immediately lose authorization to the old couple's data even if R2 deletion is still pending.
 
 ## Realtime and widgets
 
-- Realtime subscriptions update the foreground app state for plans, relationship profile and moments.
-- On a confirmed remote reunion update, persist a compact, versioned widget snapshot in the App Group and call WidgetCenter reload timelines.
-- The app may tick the reunion countdown every second while foregrounded.
+- Each couple has one Durable Object WebSocket room.
+- Worker validates the access token and active membership before connecting a socket.
+- Mutations publish invalidation events to the room after D1 commits; clients then fetch canonical state from the API.
+- On a confirmed remote reunion update, persist a compact versioned widget snapshot in the App Group and reload WidgetKit timelines.
 - WidgetKit controls refresh cadence. Do not promise per-second widget refresh.
-- Do not expose private photos in widgets until media privacy and local caching rules are explicitly implemented.
+- Do not expose private photos in widgets.
 
 ## Location privacy
 
-- The moments feature does not require background location.
+- No background location permission or location history.
 - Ask for foreground location only after the user enables location for the current post.
-- Store a human-readable place label by default; precise coordinates are not required for MVP.
+- Store a human-readable place label; precise coordinates are not required for MVP.
 - Remove embedded EXIF GPS metadata unless the user explicitly includes location in the post.
-- No location history, live map, geofencing or passive tracking.
 
-## Security
+## Operational boundaries
 
-- RLS enabled on every user-facing table.
-- Membership checks use trusted database relationships, not client-supplied couple IDs alone.
-- Private Storage policies must validate the authenticated user against the couple membership represented by the object key.
-- Invitation token is high entropy, hashed at rest, single-use, short-lived and rate-limited.
-- No service-role key in the iOS app.
-- History is append-only for clients; no client update/delete policies.
-- Validate all mutation inputs in database functions as well as client UI.
-
-## Observability and recovery
-
-- Include request / operation IDs for pairing, plan mutations, relationship-date mutations and moment uploads.
-- Make retries idempotent where possible.
-- Reconcile after ambiguous network outcomes by reading canonical server state before retry.
-- Keep database migrations and Edge Functions in the standard `backend/supabase/` CLI directory.
+- D1 migrations are in backend/cloudflare/migrations/.
+- Worker source is in backend/cloudflare/src/.
+- Worker secrets are configured in Cloudflare and never committed.
+- Google OAuth requires a client ID and client secret from the owner's Google Cloud project.
+- Email/password verification and password recovery require a configured outbound email sender. Cloudflare Email Service needs a verified sending domain; arbitrary recipient delivery is not available on Workers Free.
+- No hosted two-account/device acceptance test is complete until Apple/Google credentials and email delivery are configured and the iOS build passes.
