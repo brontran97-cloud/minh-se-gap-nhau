@@ -10,6 +10,19 @@ This directory contains the active backend for Mình Sẽ Gặp Nhau. Supabase i
 - Durable Object: one `CoupleRealtimeRoom` per couple
 - Cron: `*/5 * * * *` for cleanup retry and expired authentication artifact pruning
 
+## Deployment configuration
+
+`wrangler.jsonc` is the source of truth for the deployed Worker name, account, compatibility date, observability, D1/R2 bindings, Durable Object binding, declarative SQLite class export and five-minute Cron Trigger. Public vars match the live Worker settings. Secrets such as `JWT_SECRET` and any future OAuth client secret must be configured with `wrangler secret put`; never add them to this file.
+
+The live Worker already has the SQLite-backed `CoupleRealtimeRoom` namespace. The config uses the declarative `exports` lifecycle entry to describe that existing class; do not add a new-class migration or change its storage backend.
+
+Commands:
+- `npm run dev` — local Worker.
+- `npm run deploy -- --dry-run` — validate and bundle without deploying.
+- `npm run deploy` — deploy only after review and acceptance.
+- `npm run db:migrate:local` — apply migrations to local D1.
+- `npm run db:migrate:remote` — apply migrations to the remote D1 database; run only as an approved release step.
+
 ## Local setup
 
 1. Install dependencies with `npm install`.
