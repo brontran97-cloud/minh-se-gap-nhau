@@ -8,7 +8,7 @@
 - Base branch for PR #2: `feature/relationship-moments`
 - PR #2: https://github.com/brontran97-cloud/minh-se-gap-nhau/pull/2
 - PR state: Draft, open, unmerged
-- Latest code-validation snapshot: `c29b320680c7d0108e0af249a93b7a68284b127e` (source SHA validated by CI #434; this checkpoint batch contains documentation only)
+- Latest code-validation snapshot: `82c0533e93ed1fcb429f4dbcf96a19ce87a88788` (current PR head; both Cloudflare and iOS jobs passed CI #439)
 - Last source/doc update: 2027-01-01
 
 ## Goal
@@ -61,30 +61,40 @@ Deliver a free native SwiftUI iOS app for exactly two partners: independent acco
 
 ## Current verification
 
-### Latest completed run #434 — run ID `53095175758`
+### Latest current-head CI #439 — run ID `53096713349`
 
-Validated source commit: `c29b320680c7d0108e0af249a93b7a68284b127e`.
+Validated current PR-head commit: `82c0533e93ed1fcb429f4dbcf96a19ce87a88788`.
 
-Cloudflare verification: **SUCCESS**
-- Dependency audit: no High/Critical advisories.
+Both GitHub Actions jobs completed successfully:
+
+Cloudflare verification:
+- Dependency audit: **0 vulnerabilities**, including zero High/Critical.
 - Worker TypeScript type-check: passed.
-- Cleanup/password/rate-limit/auth-version/timezone unit tests: passed.
-- Workerd: **5 test files, 16 tests passed**: data-integrity (5), unlink isolation (1), media lifecycle (7), invitation redemption (2), auth-version (1).
-- Worker bundle build and Wrangler dry-run: passed.
+- Node unit tests: **16 passed**.
+- Workerd integration: **7 test files, 19 tests passed**.
+  - Data integrity: 5
+  - Unlink isolation: 1
+  - Moment media lifecycle/privacy: 7
+  - Invitation redemption: 2
+  - Auth-version invalidation: 1
+  - Upload/unlink race: 1
+  - Media cleanup retry/expired lease: 2
+- Worker build and Wrangler deploy dry-run: passed.
 
-iOS build: **SUCCESS**
-- XcodeGen and WidgetKit metadata: passed.
+iOS:
+- XcodeGen and WidgetKit metadata validation: passed.
 - iOS Simulator build: passed.
 - XCTest: **40 tests, 0 failures; TEST SUCCEEDED**.
 
-CI #434 closes P0 for source snapshot `c29b320...`.
+P0 is complete for the current PR head `82c0533...`, not merely for the earlier c29b snapshot.
 
-Run #435 (run ID `53095181526`) was also triggered for the same code SHA; Cloudflare verification and iOS Simulator build passed, and XCTest was still in progress at the last read. Run #434 already provides a complete green result for this exact source SHA.
+### Boundaries of this evidence
 
-### Earlier relevant runs
-- #432/#431: superseded/cancelled after timezone module was initially placed on the wrong branch; the module was corrected on the feature branch and #434 passed.
-- #350 (run ID `53092147361`): full workflow passed on an earlier security-hardening snapshot.
-- #324 (run ID `53087123838`): baseline full workflow passed.
+- The R2 delete-failure/retry and upload/unlink race tests are Workerd integration tests with controlled test fixtures. They are **not** hosted Cloudflare failure-injection tests.
+- The current Worker has not been deployed to production.
+- No production D1 migrations were applied.
+- Live Apple/Google/email provider flows and two-physical-iPhone acceptance remain unverified.
+- Security review remains self-review only; no independent penetration test has been completed.
 
 ## Production D1 read-back — 2027-01-01
 
@@ -129,13 +139,14 @@ During this conversation an early create-file call omitted the feature branch ar
 
 ## Next actions — single write lane
 
-1. P0 is complete for source snapshot `c29b320...` based on green CI #434. Preserve the same regression gate for every subsequent code change.
-2. Keep all `.100x/` checkpoint files synchronized with live PR, CI and production read-back.
-3. Add invite-redeem replay/concurrency and timezone tests; add hosted failure-injection tests in a disposable environment.
-4. Prepare and execute the two-account/two-device acceptance matrix when two physical iPhones and provider setup are available.
-5. Prepare the production migration/deploy runbook and rollback; do NOT apply remote migrations or deploy without explicit owner approval.
-6. Update PR #2 description with run #434 results; keep it Draft/unmerged and state clearly that migrations 0003–0006 are not applied remotely.
-7. Continue P5 only after P4: push notifications, reminders, Universal Links, physical camera/accessibility and App Store/TestFlight readiness.
+1. P0 is complete for the current PR head `82c0533...` on CI #439. Preserve the full CI gate after every subsequent source change.
+2. P1/P2: run hosted verification in a disposable Cloudflare environment: real D1/R2/DO bindings, R2 delete failure/retry, expired lease after Worker/DO interruption, concurrent upload/unlink, invitation redemption and rate-limit behavior. Do not use production for destructive tests.
+3. P1: verify Apple Sign In, Google OAuth Authorization Code + PKCE and transactional email using owner-provided capabilities, credentials and verified sender; obtain independent security review.
+4. P3: execute `docs/TWO_DEVICE_ACCEPTANCE.md` on two physical iPhones using two separate test accounts after a test backend and provider setup are ready.
+5. P4: reconcile the missing remote D1 migration ledger, create and verify an external backup, rehearse migrations on disposable D1, then request explicit owner approval before production migrations or Worker deployment.
+6. P5: after product acceptance and a stable backend, finish push notifications/reminders, Universal Links, TestFlight/App Store signing, physical camera/offline/accessibility QA and operational monitoring.
+7. Keep PR #2 Draft/unmerged and `main` untouched unless the owner explicitly changes that instruction.
+8. Keep this checkpoint, TASKS, EVIDENCE and PR description synchronized with the live branch and verified results.
 
 ## Resume protocol
 
