@@ -404,12 +404,12 @@ async function login(request: Request, env: Env): Promise<Response> {
   const body = await bodyJson<{ email?: string; password?: string }>(request);
   const email = normalizeEmail(body.email);
   const password = validatePassword(body.password);
-  const user = await env.DB.prepare(
-    "SELECT id,email,password_hash,email_verified_at,disabled_at FROM users WHERE email = ?"
-  ).bind(email).first<{ id: string; email: string; password_hash: string | null; email_verified_at: string | null; disabled_at: string | null }>();
   if (!(await enforceIdentityRateLimit(env.AUTH_IDENTITY_LIMITER, "login", email))) {
     return json({ error: "rate_limit_exceeded" }, 429);
   }
+  const user = await env.DB.prepare(
+    "SELECT id,email,password_hash,email_verified_at,disabled_at FROM users WHERE email = ?"
+  ).bind(email).first<{ id: string; email: string; password_hash: string | null; email_verified_at: string | null; disabled_at: string | null }>();
   if (!user || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
     return json({ error: "invalid_credentials" }, 401);
   }
@@ -574,15 +574,13 @@ async function logout(request: Request, env: Env): Promise<Response> {
 async function verifyEmail(request: Request, env: Env): Promise<Response> {
   const body = await bodyJson<{ token?: string }>(request);
   if (!body.token) return json({ error: "verification_token_required" }, 400);
-  const token = await env.DB.prepare(
-    "SELECT id,user_id FROM email_tokens WHERE token_hash=? AND purpose='verify_email' AND consumed_at IS NULL AND expires_at>?"
-  ).bind(await sha256(body.token), new Date().toISOString()).first<{ id: string; user_id: string }>();
-  if (!token) return json({ error: "verification_token_invalid_or_expired" }, 400);
   const now = new Date().toISOString();
-  await env.DB.batch([
-    env.DB.prepare("UPDATE email_tokens SET consumed_at=? WHERE id=? AND consumed_at IS NULL").bind(now, token.id),
-    env.DB.prepare("UPDATE users SET email_verified_at=?,updated_at=? WHERE id=?").bind(now, now, token.user_id)
-  ]);
+  const token = await env.DB.prepare(
+    "UPDATE email_tokens SET consumed_at=? WHERE token_hash=? AND purpose='verify_email' AND consumed_at IS NULL AND expires_at>? RETURNING user_id"
+  ).bind(now, await sha256(body.token), now).first<{ user_id: string }>();
+  if (!token) return json({ error: "verification_token_invalid_or_expired" }, 400);
+  await env.DB.prepare("UPDATE users SET email_verified_at=?,updated_at=? WHERE id=?")
+    .bind(now, now, token.user_id).run();
   return json({ verified: true });
 }
 
@@ -622,13 +620,13 @@ async function completePasswordReset(request: Request, env: Env): Promise<Respon
   const body = await bodyJson<{ token?: string; password?: string }>(request);
   if (!body.token) return json({ error: "reset_token_required" }, 400);
   const password = validatePassword(body.password);
+  const passwordHash = await hashPassword(password);
   const now = new Date().toISOString();
   const tokenHash = await sha256(body.token);
   const token = await env.DB.prepare(
     "UPDATE email_tokens SET consumed_at=? WHERE token_hash=? AND purpose='reset_password' AND consumed_at IS NULL AND expires_at>? RETURNING user_id"
   ).bind(now, tokenHash, now).first<{ user_id: string }>();
   if (!token) return json({ error: "reset_token_invalid_or_expired" }, 400);
-  const passwordHash = await hashPassword(password);
   await env.DB.batch([
     env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=?").bind(passwordHash, now, token.user_id),
     env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(now, token.user_id)
@@ -1229,6 +1227,7 @@ function publicError(message: string): string {
   const allowed = new Set([
     "authentication_required", "invalid_email", "invalid_password", "invalid_json",
     "account_already_exists", "invalid_credentials", "email_not_verified", "account_disabled",
+    "rate_limit_exceeded", "auth_protection_unavailable", "identity_provider_unavailable",
     "email_delivery_not_configured", "email_delivery_failed", "request_too_large",
     "invalid_identity_token", "invalid_identity_nonce", "apple_sign_in_not_configured", "google_sign_in_not_configured", "oauth_email_required", "oauth_email_not_verified", "invalid_oauth_state", "google_oauth_invalid_callback", "google_oauth_state_expired", "google_token_exchange_failed", "google_identity_token_missing", "google_identity_nonce_invalid", "google_email_not_verified", "google_oauth_exchange_invalid", "google_oauth_code_expired_or_used",
     "verification_token_required", "verification_token_invalid_or_expired",
@@ -1238,6 +1237,8 @@ function publicError(message: string): string {
 }
 function statusForError(message: string): number {
   if (message === "authentication_required") return 401;
+  if (message === "rate_limit_exceeded") return 429;
+  if (message === "auth_protection_unavailable" || message === "identity_provider_unavailable") return 503;
   if (message === "invalid_email" || message === "invalid_password" || message === "invalid_json") return 400;
   if (message === "email_delivery_not_configured" || message === "apple_sign_in_not_configured" || message === "google_sign_in_not_configured") return 503;
   if (message === "email_delivery_failed") return 502;
