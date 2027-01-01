@@ -28,6 +28,9 @@ struct MomentsView: View {
     @State private var statusMessage: String?
     @State private var feedError: String?
     @State private var moments: [LocalMoment] = []
+    @State private var pendingDeletionMomentID: UUID?
+    @State private var isDeleteConfirmationPresented = false
+    @State private var isDeletingMoment = false
     @State private var realtimeSubscription: SharedRealtimeSubscription?
 
     var body: some View {
@@ -454,6 +457,20 @@ struct MomentsView: View {
                 }
             }
         }
+        .confirmationDialog(
+            "Xóa khoảnh khắc này?",
+            isPresented: $isDeleteConfirmationPresented,
+            titleVisibility: .visible
+        ) {
+            Button("Xóa khoảnh khắc", role: .destructive) {
+                Task { await deleteSelectedMoment() }
+            }
+            Button("Hủy", role: .cancel) {
+                pendingDeletionMomentID = nil
+            }
+        } message: {
+            Text("Ảnh sẽ bị xóa khỏi không gian chung của hai bạn.")
+        }
         .presentationDetents([.large])
     }
 
@@ -470,7 +487,22 @@ struct MomentsView: View {
                         .font(AppTypography.caption).foregroundStyle(AppTheme.muted)
                 }
                 Spacer()
-                Image(systemName: "heart").foregroundStyle(AppTheme.dustyRose)
+                if moment.authorUserID == backend.currentUserID {
+                    Button {
+                        pendingDeletionMomentID = moment.id
+                        isDeleteConfirmationPresented = true
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(AppTheme.muted)
+                            .frame(width: 34, height: 34)
+                            .contentShape(Circle())
+                    }
+                    .disabled(isDeletingMoment)
+                    .accessibilityLabel("Xóa khoảnh khắc của bạn")
+                } else {
+                    Image(systemName: "heart").foregroundStyle(AppTheme.dustyRose)
+                }
             }
             .padding(13)
             if let image = UIImage(data: moment.imageData) {
@@ -492,6 +524,27 @@ struct MomentsView: View {
         }
         .background(AppTheme.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    @MainActor
+    private func deleteSelectedMoment() async {
+        guard let momentID = pendingDeletionMomentID,
+              let repository = sharedRepository else {
+            pendingDeletionMomentID = nil
+            return
+        }
+        isDeletingMoment = true
+        defer {
+            isDeletingMoment = false
+            pendingDeletionMomentID = nil
+        }
+        do {
+            try await repository.deleteMoment(momentID)
+            moments.removeAll { $0.id == momentID }
+            feedError = nil
+        } catch {
+            feedError = "Chưa xóa được khoảnh khắc: \(error.localizedDescription)"
+        }
     }
 
     private func discardPhoto() {
