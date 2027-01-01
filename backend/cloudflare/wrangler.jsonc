@@ -24,8 +24,6 @@
     }
   },
   "vars": {
-    "APPLE_CLIENT_ID": "vn.brontran.minhsegapnhau",
-    "GOOGLE_REDIRECT_URI": "https://minh-se-gap-nhau-api.brontran97.workers.dev/v1/auth/google/callback",
     "APP_ORIGIN": "minhsegapnhau://auth-callback"
   },
   "d1_databases": [
